@@ -231,9 +231,18 @@ const SELF: Record<string, string> = {
   'oauth2-proxy': 'Every role check goes through oauth2-proxy. Stopping it locks the editor and settings tiers.',
 };
 
+/** The checkout box's name for a container, whichever box it runs on: an
+ *  installed box keeps no `container_name`, so Compose calls the same service
+ *  `bothy-<service>-1` (the same rule as guard.py's `canonical`). */
+export function canonicalName(container: string): string {
+  const service = /^bothy-(.+)-1$/.exec(container)?.[1];
+  if (!service) return container;
+  return service.startsWith('socket-') ? `bothy-${service}` : service;
+}
+
 export function consequenceOf(container: string, verb: Verb): Consequence {
   if (verb === 'start') return { selfAffecting: false };
-  const warning = SELF[container];
+  const warning = SELF[canonicalName(container)];
   return warning ? { selfAffecting: true, warning } : { selfAffecting: false };
 }
 

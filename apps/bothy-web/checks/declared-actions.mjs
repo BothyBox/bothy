@@ -280,6 +280,10 @@ check('bothy-web says it takes this page down',
   /takes this page down/.test(consequenceOf('bothy-web', 'stop').warning ?? ''), true);
 check('an unrelated container carries no warning',
   consequenceOf('grafana', 'stop').selfAffecting, false);
+// An installed box's names (`bothy-<service>-1`) warn the same way (#616).
+for (const name of ['bothy-traefik-1', 'bothy-bothy-web-1', 'bothy-socket-write-1', 'bothy-oauth2-proxy-1']) {
+  check(`stop ${name} warns, as on a checkout box`, consequenceOf(name, 'stop').selfAffecting, true);
+}
 
 console.log(bad ? `\n${bad} FAILED` : '\nall pass');
 process.exit(bad ? 1 : 0);
