@@ -156,7 +156,11 @@ def folder_sources() -> list[tuple[dict[str, Any], Path]] | None:
     for r in records:
         folder = os.path.join(real_base, r["path"]) if r["path"] else real_base
         # a symlinked source is refused, as Files refuses it
-        if os.path.realpath(folder) == folder:
+        try:
+            same = os.path.realpath(folder) == folder
+        except (OSError, ValueError):
+            continue
+        if same:
             out.append((r, Path(folder)))
     return out
 

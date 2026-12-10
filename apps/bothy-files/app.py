@@ -289,9 +289,13 @@ def git(root: str, *args: str) -> subprocess.CompletedProcess:
     subprocess with a list means a filename containing `;` or `$(...)` is an
     argument and can never become a command. The whole class of shell-injection
     bugs is removed by construction rather than by escaping.
+
+    --literal-pathspecs because a path here is a NAME, never a pattern: a file
+    called `:(top)` or `*` would otherwise select other files, past the rules
+    resolve() applied to the one that was asked for.
     """
     return subprocess.run(
-        ["git", "-C", root, *args],
+        ["git", "-C", root, "--literal-pathspecs", *args],
         capture_output=True, text=True, timeout=GIT_TIMEOUT,
     )
 
@@ -488,6 +492,10 @@ def searchable_roots() -> list[str]:
         if k not in safepath.ALIAS_ROOTS
         and not (k in real and any(q != real[k] and q.startswith(real[k] + os.sep) for q in real.values()))
     ]
+    # With no admin folder the order is the plain alphabetical one: it decides
+    # which root's hits survive the result cap.
+    if not any(safepath.source(k) for k in keys):
+        return sorted(keys)
     return sorted(keys, key=lambda k: (readonly(k), k))
 
 
@@ -1446,7 +1454,17 @@ class Handler(JsonHandler):
                     return self._send(200, {"path": res.relpath, "diff": None,
                                             "reason": "not inside a git repository"})
                 staged = q.get("staged") == "1"
-                args = ["diff", "--no-color"] + (["--cached"] if staged else [])
+                args = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"]
+                args += ["--cached"] if staged else []
+                # ONE FILE. A directory pathspec diffs everything under it, and
+                # resolve() judged only the directory. A directory that is gone
+                # from disk still selects its files in git, so ask git which
+                # files it would show, and refuse unless that is the one asked.
+                if os.path.isdir(res.abspath):
+                    return self._send(403, {"error": "a diff is of one file, not a folder"})
+                names = git(res.git_root, *args, "--name-only", "-z", "--", res.git_relpath)
+                if any(n != res.git_relpath for n in names.stdout.split("\0") if n):
+                    return self._send(403, {"error": "a diff is of one file, not a folder"})
                 p = git(res.git_root, *args, "--", res.git_relpath)
                 # An empty diff is a fact, not a failure: the file matches HEAD,
                 # or the change is on the other side of the staging line.

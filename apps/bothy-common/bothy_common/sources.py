@@ -54,6 +54,13 @@ def clean_path(path: object) -> str:
         return ""
     if len(path) > MAX_PATH or _BAD_CHARS.search(path):
         raise SourceError("that path is too long or holds a control character")
+    # A lone surrogate (JSON can carry one) is a name no filesystem call takes.
+    # U+DC80..U+DCFF stay: they are how Python spells a non-UTF-8 byte of a
+    # real folder's name.
+    try:
+        path.encode("utf-8", "surrogateescape")
+    except UnicodeEncodeError:
+        raise SourceError("that path is not a name a folder can have") from None
     parts = path.split("/")
     if any(p in ("", ".", "..") for p in parts):
         raise SourceError("the path must be relative, without `.`, `..` or empty parts")

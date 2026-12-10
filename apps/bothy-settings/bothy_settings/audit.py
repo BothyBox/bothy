@@ -44,6 +44,19 @@ def canonical(row_id: int, at: str, actor: str, surface: str, action: str,
                       separators=(",", ":"), ensure_ascii=True).encode("ascii")
 
 
+# Modules whose VALUES only an admin may read. The row keeps them; the two places
+# a lower role can read a row - GET /settings/audit (operator) and the log line,
+# which lands in Loki - say that they changed and not to what.
+ADMIN_ONLY = frozenset({"folders"})
+
+
+def redact(record: dict[str, object]) -> dict[str, object]:
+    """A row (old_json/new_json) or a log record (old/new) as a non-admin may see it."""
+    if record.get("module") not in ADMIN_ONLY:
+        return record
+    return {k: None if k in ("old", "new", "old_json", "new_json") else v for k, v in record.items()}
+
+
 def append(c: sqlite3.Connection, audit_key: bytes, *, at: str, actor: str, surface: str,
            action: str, module: str | None = None, key: str | None = None,
            old_json: str | None = None, new_json: str | None = None,
@@ -63,9 +76,9 @@ def append(c: sqlite3.Connection, audit_key: bytes, *, at: str, actor: str, surf
               (nid, at, actor, surface, action, module, key, old_json, new_json, detail,
                request_id, mac))
     c.execute("INSERT OR REPLACE INTO meta(k, v) VALUES (?, ?)", (HEAD_KEY, _head(audit_key, nid, mac)))
-    return {"id": nid, "at": at, "actor": actor, "surface": surface, "action": action,
-            "module": module, "key": key, "old": old_json, "new": new_json,
-            "detail": detail, "request_id": request_id}
+    return redact({"id": nid, "at": at, "actor": actor, "surface": surface, "action": action,
+                   "module": module, "key": key, "old": old_json, "new": new_json,
+                   "detail": detail, "request_id": request_id})
 
 
 def _head(audit_key: bytes, row_id: int, mac: bytes) -> bytes:

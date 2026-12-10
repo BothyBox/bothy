@@ -82,6 +82,7 @@ except ImportError:  # a checkout: apps/bothy-common is the package's parent
 from bothy_common.http import JsonHandler, Refused, serve  # noqa: E402
 
 from bothy_settings import Store  # noqa: E402
+from bothy_settings import audit as audit_log  # noqa: E402
 from bothy_settings import envkeys  # noqa: E402
 from bothy_settings import errors as E  # noqa: E402
 from bothy_settings import folders  # noqa: E402
@@ -123,6 +124,7 @@ def render_folders(s: Store) -> None:
 def _folders_doc(s: Store) -> dict:
     ver, recs = folders.read(s)
     return {"version": ver, "sources": recs, "error": _sources_error,
+            "history": s.read_audit(module=folders.MODULE, limit=50),
             "locked": not locks.is_unlocked(s, *folders.LOCK)}
 
 
@@ -292,7 +294,9 @@ class Handler(JsonHandler):
                     limit = min(max(int((q.get("limit") or ["100"])[0]), 1), 500)
                 except ValueError:
                     raise Refused("after and limit are integers", status=400) from None
-                return {"entries": s.read_audit(after_id=max(after, 0), limit=limit)}
+                # operator route: admin-only values are read in GET /settings/folders
+                return {"entries": [audit_log.redact(r)
+                                    for r in s.read_audit(after_id=max(after, 0), limit=limit)]}
             return self._run(audit, "GET")
         if route == "/settings/locks":
             def get_locks(s: Store, _req: None) -> dict:

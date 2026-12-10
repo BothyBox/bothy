@@ -1204,6 +1204,15 @@ bothy-files) only names folders. Missing, unparseable, or holding one bad record
 no folder is served. Widening the base is a decision at a shell on the host
 (`bothy` re-run with `--files-dir`), never in a browser.
 
+**Git reads obey the same rules.** `/git/diff` answers about one file that
+passed the checks above: a folder is refused (also one that is gone from disk but
+still in git), and git is run with `--literal-pathspecs`, so a file named like a
+pattern selects only itself. `/history` returns commit metadata, never content.
+
+**The folder list is admin-only everywhere.** `/settings/audit` (operator) and
+the audit log line say that it changed, not to what; the values are in the admin
+route `GET /settings/folders`.
+
 Raw bytes and archives (`files-raw`) are served only from the sandbox origin
 (:8100) to `viewer`, as on the dev box.
 

@@ -13,10 +13,12 @@ import http.client
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
 import tomllib
+import urllib.parse
 from http.server import ThreadingHTTPServer
 
 SVC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -258,7 +260,68 @@ got = call("/delete", {"root": "docs", "path": "n.md"})
 say(got == 403 and os.path.exists(os.path.join(BASE, "docs/n.md")), "a delete from a read-only folder is 403", str(got))
 got = call("/delete", {"root": "proj", "path": "app/new.txt"})
 say(got == 200 and not os.path.exists(os.path.join(BASE, "projects/app/new.txt")), "a delete from an editable folder works", str(got))
+# ── /git/diff is one file, under the same rules ─────────────────────────────
+def git(d: str, *args: str) -> None:
+    subprocess.run(["git", "-C", d, "-c", "user.email=a@example.test", "-c", "user.name=a", *args],
+                   check=True, capture_output=True)
+
+
+def get(route: str, **q: str) -> tuple[int, str]:
+    c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=20)
+    c.request("GET", route + "?" + urllib.parse.urlencode(q))
+    r = c.getresponse()
+    out = r.status, r.read().decode("utf-8", "replace")
+    c.close()
+    return out
+
+
+# a dotfiles repository at the base, a project that tracks its secrets/
+tracked = [".ssh/id_ed25519", ".bashrc", "install/stack/.env", "projects/app/secrets/t", "projects/app/src/a.txt"]
+put("projects/app/old/secrets/gone")
+git(BASE, "init", "-q")
+git(BASE, "add", "-f", *tracked[:3])
+git(BASE, "commit", "-qm", "dots")
+app_repo = os.path.join(BASE, "projects/app")
+shutil.rmtree(os.path.join(app_repo, ".git"))
+git(app_repo, "init", "-q")
+git(app_repo, "add", "-f", "secrets/t", "src/a.txt", "old/secrets/gone")
+git(app_repo, "commit", "-qm", "first")
+for rel in tracked:
+    put(rel, f"CANARY {rel}\n")
+shutil.rmtree(os.path.join(app_repo, "old"))
+listed(src("home", ""), src("proj", "projects/app", write=True))
+for root, rel in (("home", "."), ("proj", "."), ("proj", "src"), ("proj", "old"), ("proj", ":(top)"), ("proj", "*")):
+    if rel in (":(top)", "*"):
+        call("/write", {"root": root, "path": rel, "content": "x\n"})
+    for staged in ("0", "1"):
+        got, body = get("/git/diff", root=root, path=rel, staged=staged)
+        say("CANARY" not in body and "gone" not in body.replace("is gone", ""),
+            f"/git/diff {root} {rel!r} staged={staged} shows no other file", f"{got} {body[:160]}")
+got, body = get("/git/diff", root="proj", path="src/a.txt")
+say(got == 200 and "CANARY projects/app/src/a.txt" in body, "/git/diff of one served file works", f"{got} {body[:160]}")
+for rel in ("src/a.txt", "."):
+    got, body = get("/history", root="proj", path=rel)
+    say(got == 200 and "first" in body and "CANARY" not in body, f"/history of {rel!r} still answers", f"{got} {body[:160]}")
 srv.shutdown()
+
+# ── a path no filesystem call can take ──────────────────────────────────────
+try:
+    listed(src("docs", "docs\ud800"))
+    say(sorted(safepath.ROOTS) == ["notes"], "a lone surrogate in the list: no folder is served, and no crash")
+except ValueError as e:
+    say(False, "a lone surrogate in the list: no folder is served, and no crash", type(e).__name__)
+put("caf\udce9/a.txt")
+listed(src("latin", "caf\udce9"))
+say("latin" in safepath.ROOTS and not refused("latin", "a.txt"), "a real non-UTF-8 folder name is still served")
+
+# ── search-all order with no admin folder is the dev box's ──────────────────
+listed()
+_roots, _writable = safepath.ROOTS, safepath.WRITABLE_ROOTS
+safepath.ROOTS = {n: os.path.join(TMP, "order-" + n) for n in ("stacks", "notes", "projects")}
+safepath.WRITABLE_ROOTS = {"stacks", "notes"}
+say(app.searchable_roots() == ["notes", "projects", "stacks"], "static roots are searched alphabetically",
+    str(app.searchable_roots()))
+safepath.ROOTS, safepath.WRITABLE_ROOTS = _roots, _writable
 
 # ── the installed list is the dev box's ─────────────────────────────────────
 with open(os.path.join(SVC, "policy.toml"), "rb") as fh:

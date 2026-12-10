@@ -480,7 +480,7 @@ def refresh_sources() -> None:
             try:
                 with open(SOURCES_FILE, encoding="utf-8") as fh:
                     recs = _sources.loads(fh.read(1_000_000))
-            except (OSError, UnicodeDecodeError, _sources.SourceError) as e:
+            except (OSError, ValueError) as e:
                 sys.stderr.write(f"sources: {SOURCES_FILE} refused, no folder is served: {e}\n")
         dyn: dict[str, Source] = {}
         errors: dict[str, str] = {}
@@ -490,7 +490,7 @@ def refresh_sources() -> None:
                 continue
             try:
                 dyn[rec["name"]] = _build_source(rec)
-            except (_sources.SourceError, OSError) as e:
+            except (OSError, ValueError) as e:  # SourceError is a ValueError
                 errors[rec["name"]] = str(e)
                 sys.stderr.write(f"sources: {rec['name']} is not served: {e}\n")
         # Names first, then the table, then the listings: a reader that sees a

@@ -92,6 +92,26 @@ class Routes(ServerCase):
         self.assertNotIn(b"folders", [m.encode() for m in json.loads(raw).get("modules", {})])
         self.assertNotIn(b'"docs"', raw)
 
+    def test_the_operators_audit_route_and_log_do_not_carry_the_list(self) -> None:
+        self.unlock()
+        with self.assertLogs("bothy.settings.audit", level="INFO") as log:
+            self.assertEqual(self.put(src("payroll", "private/payroll"), 0)[0], 200)
+        code, raw = self.call("GET", "/settings/audit?limit=500")
+        self.assertEqual(code, 200)
+        self.assertNotIn(b"private/payroll", raw)
+        self.assertIn(b'"folders"', raw, "the change itself is still listed")
+        self.assertNotIn("private/payroll", "".join(log.output))
+        history = self.jcall("GET", "/settings/folders")[1]["history"]  # the admin's route
+        self.assertIn("private/payroll", history[0]["new_json"])
+        self.assertTrue(self.s.verify_audit().ok, "the stored rows are whole")
+
+    def test_a_path_that_cannot_be_a_filename_is_refused(self) -> None:
+        self.unlock()
+        self.assertEqual(self.put(src("docs", "docs\ud800"), 0)[0], 400)
+        code, doc = self.put(src("latin", "caf\udce9"), 0)  # a real non-UTF-8 name
+        self.assertEqual(code, 200, doc)
+        self.assertEqual(self.rendered()[0]["path"], "caf\udce9")
+
     def test_a_box_without_the_module_has_no_routes(self) -> None:
         server._sources_out = None
         self.assertEqual(self.call("GET", "/settings/folders")[0], 404)
