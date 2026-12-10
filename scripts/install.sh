@@ -60,7 +60,7 @@ set -u
 # checks - it catches corruption, not a swapped release.
 BOTHY_PIN_VERSION="v0.5.0"
 BOTHY_PIN_SHA="99310c301608bda05e736523e142736870dcf2d0"
-BOTHY_PIN_CHECKSUMS_SHA256="237da176066fb0713004973e8a25888398b671e5f963e95d84f5d82f2313c575"
+BOTHY_PIN_CHECKSUMS_SHA256="98a91dd7e622e68046cd788a4123bc8f285b529ba6748ee4c9c871c360c5adae"
 
 # ── settings ────────────────────────────────────────────────────────────────
 #
