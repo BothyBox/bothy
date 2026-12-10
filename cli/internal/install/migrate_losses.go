@@ -1,7 +1,10 @@
 package install
 
 import (
+	"bytes"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -28,10 +31,8 @@ var closedPortUsers = map[int]string{
 // envKeyConsequence: what stops when a checkout .env key is left behind.
 func envKeyConsequence(k string) string {
 	switch {
-	case strings.HasPrefix(k, "GF_SMTP_"):
-		return "Grafana's mail (alert e-mail) stops: the installed Grafana has no SMTP settings"
-	case k == "ALERT_EMAIL_TO":
-		return "where Grafana's alert e-mail went; with no SMTP settings nothing is sent"
+	case strings.HasPrefix(k, "GF_"):
+		return "a Grafana setting the installed Grafana does not take: whatever it changed is back to Grafana's default"
 	case k == "BOTHY_BACKUP_MIRROR":
 		return "the backups' second copy on another device stops unless the installed backup is given it (#588)"
 	case k == "OCI_NODE":
@@ -147,4 +148,87 @@ func (m *migration) importExtra() []string {
 		return nil
 	}
 	return []string{m.ociFile}
+}
+
+// grafana is the dry run's Grafana section: every item of the checkout's
+// Grafana, and how the installed one gets it (carried by the release, by an
+// input or a secret from .env, or in the adopted database).
+func (m *migration) grafana() []string {
+	if !m.st.hasModule("dashboards") {
+		return nil
+	}
+	diff := m.grafanaFileDiffs()
+	from := func(dir string) string {
+		var d []string
+		for _, f := range diff {
+			if strings.HasPrefix(f, dir) {
+				d = append(d, f)
+			}
+		}
+		if len(d) == 0 {
+			return "carried: the release's files"
+		}
+		return "PARTLY: the release's files are installed; NOT carried from the checkout: " + strings.Join(d, ", ")
+	}
+	out := []string{
+		"database           carried: the adopted volume monitoring_grafana_data - hand-made dashboards and folders, users and passwords, service accounts and their tokens, preferences, silences, annotations, anything made in the UI, installed plugins",
+		"data sources       carried: Prometheus and Loki from the release, under the same uids (no login: VictoriaMetrics is not published); the OCI ones as said under \"not migrated / unsupported\"",
+		"dashboards         " + from("monitoring/dashboards/") + " (box-health stays the home page)",
+		"alert rules        " + from("monitoring/provisioning/alerting/") + " (rules, the e-mail contact point, the notification policy)",
+	}
+	switch {
+	case m.env["GF_SMTP_ENABLED"] != "true":
+		out = append(out, "alert e-mail       none to carry: GF_SMTP_ENABLED is not true in .env, so no mail is sent today either")
+	default:
+		pw := "GF_SMTP_PASSWORD imported as a secret"
+		if m.env["GF_SMTP_PASSWORD"] == "" {
+			pw = "no GF_SMTP_PASSWORD in .env"
+		}
+		var set []string
+		for _, in := range m.st.Meta.Inputs {
+			if (strings.HasPrefix(in.Name, "GF_SMTP_") || in.Name == "ALERT_EMAIL_TO") && m.inputs[in.Name] != "" {
+				set = append(set, in.Name)
+			}
+		}
+		out = append(out, "alert e-mail       carried: "+strings.Join(set, ", ")+"; "+pw)
+		if m.env["ALERT_EMAIL_TO"] == "" && m.mo.Inputs["ALERT_EMAIL_TO"] == "" {
+			out = append(out, "                   (ALERT_EMAIL_TO is not set: mail goes to GRAFANA_ADMIN_EMAIL, as today)")
+		}
+	}
+	out = append(out, "admin account      carried: in the database (GRAFANA_PASSWORD imported; GRAFANA_USER and GRAFANA_ADMIN_EMAIL as inputs)")
+	if m.st.hasModule("host-metrics") {
+		out = append(out, "disk/update data   carried (host-metrics): a second, unrouted node-exporter reads the host filesystem and the updater's textfile; the update metrics need the updater units (--host)")
+	}
+	out = append(out, "Traefik dashboard  NOT carried: the installed edge exports no metrics, so \"Traefik - edge\" is empty after the migrate")
+	return out
+}
+
+// grafanaFileDiffs names the checkout's Grafana files that are not what the
+// release installs: a local edit or an added file. The data source file is
+// different by design (no VictoriaMetrics login) and is not compared; any other
+// file beside it is.
+func (m *migration) grafanaFileDiffs() []string {
+	var out []string
+	for _, d := range [][2]string{{"monitoring/dashboards", "grafana/dashboards"}, {"monitoring/provisioning", "grafana/provisioning"}} {
+		root := filepath.Join(m.mo.From, filepath.FromSlash(d[0]))
+		_ = filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+			if err != nil || !e.Type().IsRegular() || e.Name() == ".gitkeep" {
+				return nil
+			}
+			rel, err := filepath.Rel(root, p)
+			if err != nil {
+				return nil
+			}
+			rel = filepath.ToSlash(rel)
+			if d[0] == "monitoring/provisioning" && rel == "datasources/datasources.yml" {
+				return nil
+			}
+			have, err := os.ReadFile(p)
+			if err != nil || !bytes.Equal(have, m.st.Files[path.Join(d[1], rel)]) {
+				out = append(out, path.Join(d[0], rel))
+			}
+			return nil
+		})
+	}
+	return out
 }

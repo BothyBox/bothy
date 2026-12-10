@@ -1065,7 +1065,7 @@ func TestMigrateDryRunNamesWhatIsLost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = f.WriteString("GF_SMTP_HOST=smtp.example.org\nOCI_NODE=192.0.2.20\nBOTHY_BACKUP_MIRROR=/mnt/mirror\n")
+	_, _ = f.WriteString("GF_SMTP_ENABLED=true\nGF_SMTP_HOST=smtp.example.org:587\nGF_SMTP_PASSWORD=xxxxsmtppasswordxxxx\nGF_SMTP_FROM_NAME=\"Grafana dev box\"\nALERT_EMAIL_TO=alerts@example.org\nGF_LOG_LEVEL=debug\nOCI_NODE=192.0.2.20\nBOTHY_BACKUP_MIRROR=/mnt/mirror\n")
 	f.Close()
 	oci := filepath.Join(b.from, "monitoring", "oci-auth.env")
 	writeFile(t, oci, "OCI_K8S_SERVER=https://192.0.2.20:6443\nOCI_K8S_TOKEN=xxxxocitokenxxxxxxxxxxxx\nOCI_K8S_CA=\"-----BEGIN CERTIFICATE-----\\nQUJDRA==\\n-----END CERTIFICATE-----\\n\"\n", 0o600)
@@ -1083,7 +1083,13 @@ func TestMigrateDryRunNamesWhatIsLost(t *testing.T) {
 		"8100  bothy-files            -> closed",
 		"        used by: the Files sandbox origin",
 		"close: anything on this machine that used them loses them",
-		".env GF_SMTP_HOST: Grafana's mail (alert e-mail) stops",
+		".env GF_LOG_LEVEL: a Grafana setting the installed Grafana does not take",
+		"import     ", "GF_SMTP_PASSWORD",
+		"database           carried: the adopted volume monitoring_grafana_data",
+		"alert rules        carried: the release's files",
+		"alert e-mail       carried: ALERT_EMAIL_TO, GF_SMTP_ENABLED, GF_SMTP_FROM_NAME, GF_SMTP_HOST; GF_SMTP_PASSWORD imported as a secret",
+		"disk/update data   carried (host-metrics)",
+		"Traefik dashboard  NOT carried",
 		".env BOTHY_BACKUP_MIRROR: the backups' second copy",
 		"keycloak-init reads it from the adopted realm",
 	} {
@@ -1091,7 +1097,7 @@ func TestMigrateDryRunNamesWhatIsLost(t *testing.T) {
 			t.Errorf("the dry run does not say %q\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "xxxxocitoken") || strings.Contains(out, "QUJDRA") || strings.Contains(out, "5432  postgres               -> closed") {
+	if strings.Contains(out, "xxxxocitoken") || strings.Contains(out, "xxxxsmtppassword") || strings.Contains(out, "QUJDRA") || strings.Contains(out, "5432  postgres               -> closed") {
 		t.Errorf("the dry run printed the OCI token or CA, or called the loopback Postgres port closed\n%s", out)
 	}
 	if strings.Contains(out, ".env OCI_NODE:") {

@@ -409,6 +409,8 @@ services:
       resources:
         limits:
           memory: 512m
+    environment:
+      NODE_TARGET: node-exporter:9100
     healthcheck:
       interval: 30s
       retries: 3

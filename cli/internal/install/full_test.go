@@ -250,7 +250,7 @@ func TestFullInstallNeedsItsInputs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for _, want := range []string{"mode full (Basecamp)", "6080", "docker network create devnet", "a kubeconfig with no cluster",
+	for _, want := range []string{"mode full (Basecamp)", "6144", "docker network create devnet", "a kubeconfig with no cluster",
 		"up/keycloak@", "up/postgres@", "up/grafana@", "up/headlamp@", "up/oauth2-proxy@", "dry run: nothing was changed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("full dry run lacks %q:\n%s", want, out)
@@ -403,7 +403,7 @@ func TestModeChangesKeepDataAndRollBack(t *testing.T) {
 	if kc, err := os.ReadFile(filepath.Join(b.o.ConfigDir, "kube", "kubeconfig")); err != nil || string(kc) != emptyKubeconfig {
 		t.Errorf("kubeconfig: %q %v", kc, err)
 	}
-	if !strings.Contains(out, "+dashboards,files-write,k8s-ui,postgres,postgres-port,settings-admin,sso") || !strings.Contains(out, "behind the login") {
+	if !strings.Contains(out, "+dashboards,files-write,host-metrics,k8s-ui,postgres,postgres-port,settings-admin,sso") || !strings.Contains(out, "behind the login") {
 		t.Errorf("mode change output:\n%s", out)
 	}
 

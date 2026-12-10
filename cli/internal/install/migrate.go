@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/BothyBox/bothy/cli/internal/stackgen"
 )
 
 // `bothy migrate` (#539): adopt a box that runs from a git checkout (`just up`
@@ -731,7 +733,7 @@ func (m *migration) readSecrets() {
 		declared[s.Name] = true
 		if m.env[s.Name] != "" {
 			m.imported = append(m.imported, s.Name)
-		} else {
+		} else if !stackgen.ImportedKinds[s.Kind] { // an imported-only one stays unset
 			m.generated = append(m.generated, s.Name)
 		}
 	}
@@ -1259,6 +1261,13 @@ func (m *migration) print(p func(string, ...any)) {
 		}
 		if len(left) > 0 {
 			p("  .env keys %s does not use (left in the checkout): %s", mo.Mode, strings.Join(left, " "))
+		}
+	}
+
+	if g := m.grafana(); len(g) > 0 {
+		p("\nGrafana (what the installed box has, item by item):")
+		for _, l := range g {
+			p("  %s", l)
 		}
 	}
 

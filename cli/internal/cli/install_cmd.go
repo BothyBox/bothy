@@ -89,6 +89,14 @@ The files module serves ONE read-only notes folder, <root>/stack/bothy-files/not
 and this install has no login: with --bind 0.0.0.0 anyone who can reach the port
 can read that folder. Keep it to a network you trust, or keep the default bind.
 
+Grafana's alert e-mail (full): --smtp-enabled true --smtp-host H:PORT
+--smtp-user U --smtp-from A --alert-email A (or the GF_SMTP_* names and
+ALERT_EMAIL_TO in --import-env). The password is only ever imported:
+GF_SMTP_PASSWORD in an --import-env file. Change a setting later with
+'bothy update --this-release --smtp-...'. To change the password, delete
+<config-dir>/secrets/GF_SMTP_PASSWORD and run 'bothy install --mode full
+--bind ADDR --import-env FILE' (without --bind the box moves to 127.0.0.1).
+
 Secrets: master.key and every secret a module declares are generated on this
 machine on the first run, one 0600 file each in <config-dir>/secrets (0700), and
 rendered only into <root>/stack/.env (0600). A re-run, update or module change
@@ -227,6 +235,13 @@ func applyArgs(flags map[string]string) []string {
 			a = append(a, "--"+k+"="+v)
 		}
 	}
+	// a changed input (--smtp-host, ...) goes along, or it would be lost when a
+	// newer release is what applies it
+	for _, in := range install.Inputs() {
+		if v := flags[in.Flag]; v != "" && v != noValue {
+			a = append(a, "--"+in.Flag+"="+v)
+		}
+	}
 	for _, k := range []string{"allow-downgrade", "require-attestation"} {
 		if flags[k] == "true" {
 			a = append(a, "--"+k)
@@ -294,6 +309,11 @@ func installOptions(flags map[string]string, io IO) (install.Options, error) {
 	o := install.Options{Mode: "mini", Bind: "127.0.0.1", DataDir: data, ConfigDir: conf,
 		BinaryVersion: io.Version, DryRun: flags["dry-run"] == "true", AllowDowngrade: flags["allow-downgrade"] == "true",
 		RequireAttestation: flags["require-attestation"] == "true", ExposeUnauthenticated: flags["expose-unauthenticated"] == "true"}
+	state := io.Getenv("STATE_ROOT") // the host units set it; else the default
+	if !filepath.IsAbs(state) {
+		state = filepath.Join(io.Getenv("HOME"), ".local", "state")
+	}
+	o.TextfileDir = filepath.Join(state, "bothy", "textfile")
 	if v := flags["mode"]; v != "" {
 		o.Mode = v
 	}
@@ -314,7 +334,8 @@ func installOptions(flags map[string]string, io IO) (install.Options, error) {
 		if !ok {
 			continue
 		}
-		if v == "" || v == noValue || v == "true" {
+		// "true" is a bare flag's value, except where it is the input's own
+		if v == "" || v == noValue || (v == "true" && in.Kind != "bool") {
 			return o, usagef("--%s needs a value: %s", in.Flag, in.Description)
 		}
 		if err := install.CheckInput(in.Kind, v); err != nil {

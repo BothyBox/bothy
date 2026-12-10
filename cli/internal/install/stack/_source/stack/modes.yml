@@ -214,8 +214,8 @@ modes:
   full:
     title: Basecamp
     project: bothy
-    # The default set's limits add up to 5568 MiB; the reserve keeps the gate at
-    # limits + 512 = 6080 MiB of MemAvailable, so full's machine is 8 GB (decided
+    # The default set's limits add up to 5632 MiB; the reserve keeps the gate at
+    # limits + 512 = 6144 MiB of MemAvailable, so full's machine is 8 GB (decided
     # on #568, footprint-and-budgets.md s3; a 6 GB machine has ~5.3 GB available).
     reserve_mib: 512
     publish:
@@ -421,6 +421,32 @@ modules:
           - traefik.http.routers.node-metrics.middlewares=node-metrics-path
           - traefik.http.middlewares.node-metrics-path.replacePath.path=/metrics
 
+  # The machine's own filesystems and the textfile metrics the host layer's
+  # updater writes (bothy_update_*), which node-metrics deliberately cannot see:
+  # the disk and update alert rules, the box-health dashboard and the portal's
+  # disk figures need them (#557). A SECOND node-exporter, never routed and
+  # publishing nothing (a service that holds the host may not be reachable);
+  # VictoriaMetrics scrapes it INSTEAD of the routed one, under the same job and
+  # instance labels, so an adopted database's series continue. It runs as the
+  # installing user: the textfile directory lives under that user's home.
+  host-metrics:
+    description: The machine's own disks and the updater's metrics for Grafana's disk and update alerts - a second node-exporter that reads the host filesystem read-only, publishes nothing and has no route.
+    compose: stack/installed/monitoring/node-host.yml
+    services: [node-host]
+    memory_mib: 64
+    requires: [metrics]
+    modes: [full]
+    host_access:
+      - service: node-host
+        binds: [/]
+        reason: node-exporter reads filesystem usage of the machine (disk alerts) and the updater's textfile metrics (update alerts) from the host filesystem. Read-only, as the installing user; it publishes no port and has no edge route; only VictoriaMetrics scrapes it.
+    overrides:
+      node-host:
+        user: "${PUID:-1000}:${PGID:-1000}"
+    overlays:
+      victoriametrics:
+        env_set: [NODE_TARGET=node-host:9100]
+
   # ── standard ("Bothy") ──────────────────────────────────────────────────────
   # Each module below is the repo's own service, unchanged in its compose file,
   # with an installed-box override. Volumes keep this box's names (decision 5 of
@@ -455,6 +481,9 @@ modules:
         - {path: "/-/api/prom/query?query=vm_app_version", contains: "\"status\":\"success\""}
     overrides:
       victoriametrics:
+        # which node-exporter the scrape file's %{NODE_TARGET} is; the
+        # host-metrics module overlays its own
+        env_set: [NODE_TARGET=node-exporter:9100]
         # The repo's entrypoint is `sh -c` so it can read the basic-auth username
         # from a file bootstrap writes. Here VictoriaMetrics publishes no port, so
         # it has no login of its own; the image's own entrypoint runs these flags.
@@ -813,14 +842,36 @@ modules:
     modes: [full]
     publish:
       - {service: grafana, container: 3000, env: BOTHY_GRAFANA_PORT, default: 3000}
+    # Alert e-mail and the admin account, under the dev box's .env names, so
+    # `--import-env <checkout>/.env` (and `bothy migrate`) carries them one to
+    # one. All optional: without them Grafana sends no mail. Change one later by
+    # re-running `bothy install --mode <mode> --<flag> VALUE`; no reinstall.
+    # The password is a secret that is only ever imported (never generated,
+    # never printed): `bothy install ... --import-env FILE` with
+    # GF_SMTP_PASSWORD=... in FILE. GRAFANA_USER/_ADMIN_EMAIL only name the
+    # admin of a NEW database; an adopted one keeps its own users.
+    inputs:
+      - {name: GF_SMTP_ENABLED, flag: smtp-enabled, kind: bool, description: "true to let Grafana send mail (alerts)."}
+      - {name: GF_SMTP_HOST, flag: smtp-host, kind: hostport, description: "the SMTP server, host:port (for example smtp.example.org:587)."}
+      - {name: GF_SMTP_USER, flag: smtp-user, kind: text, description: "the SMTP login."}
+      - {name: GF_SMTP_FROM_ADDRESS, flag: smtp-from, kind: email, description: "the address alert mail comes from."}
+      - {name: GF_SMTP_FROM_NAME, flag: smtp-from-name, kind: text, description: "the sender's name."}
+      - {name: GF_SMTP_STARTTLS_POLICY, flag: smtp-starttls, kind: starttls, description: "OpportunisticStartTLS (default), MandatoryStartTLS or NoStartTLS."}
+      - {name: ALERT_EMAIL_TO, flag: alert-email, kind: emails, description: "where alert mail goes (one address, or several separated by ';' or ',')."}
+      - {name: GRAFANA_USER, flag: grafana-user, kind: text, description: "Grafana's admin login (a new database only; default admin)."}
+      - {name: GRAFANA_ADMIN_EMAIL, flag: grafana-email, kind: email, description: "Grafana's admin e-mail (a new database only); also where alerts go without --alert-email."}
     secrets:
       - {name: GRAFANA_PASSWORD, kind: password}
+      - {name: GF_SMTP_PASSWORD, kind: credential}
     volumes:
       grafana_data: {external_name: monitoring_grafana_data}
     files:
       - {from: stack/installed/grafana/datasources.yml, to: grafana/provisioning/datasources/datasources.yml}
       - {from: monitoring/provisioning/dashboards/provider.yml, to: grafana/provisioning/dashboards/provider.yml}
       - {from: monitoring/dashboards, to: grafana/dashboards}
+      # The repo's alert rules, e-mail contact point and policy, unchanged
+      # (provisioned, so an adopted database keeps the same rule uids).
+      - {from: monitoring/provisioning/alerting, to: grafana/provisioning/alerting}
     backup:
       volumes: [grafana_data]
     overrides:

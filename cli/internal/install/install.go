@@ -59,6 +59,10 @@ type Options struct {
 	// Modules is `--modules a,b,c` of `--mode custom`: the set the person names
 	// (what it requires is added, shown and confirmed). Nil: the mode's preset.
 	Modules []string
+	// TextfileDir is the host's node-exporter textfile directory
+	// ($STATE_ROOT/bothy/textfile, where the host layer's updater writes its
+	// metrics); .env carries it for the host-metrics module.
+	TextfileDir string
 	// Yes accepts the shown closure (or a mode change) without asking; In is
 	// where the question is read from otherwise.
 	Yes      bool
@@ -219,6 +223,9 @@ func EnvFile(st *Stack, o Options, images map[string]string, held map[string]str
 	keys := sortedKeys(images)
 	for _, k := range keys {
 		fmt.Fprintf(&b, "%s=%s\n", k, images[k])
+	}
+	if o.TextfileDir != "" && st.hasModule("host-metrics") {
+		b.WriteString(envLine("BOTHY_TEXTFILE_DIR", o.TextfileDir))
 	}
 	b.WriteString(inputEnv(st, o.Inputs))
 	b.WriteString(secretEnv(st, held))
