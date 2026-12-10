@@ -58,9 +58,9 @@ set -u
 # download; then the archive must hash to its line in that (now trusted) file.
 # Verifying only the second would be a checksum published beside the file it
 # checks - it catches corruption, not a swapped release.
-BOTHY_PIN_VERSION="v0.4.1"
-BOTHY_PIN_SHA="376c05c27d8615f027f10030d8963235dd37af2d"
-BOTHY_PIN_CHECKSUMS_SHA256="65d640bf4d352f9cdfdd4f07233802e201658d3bde1f22dcfef1bc8ce29082c9"
+BOTHY_PIN_VERSION="v0.5.0"
+BOTHY_PIN_SHA="ff289909f042f16a70d72c3ab201ea08a3b073c9"
+BOTHY_PIN_CHECKSUMS_SHA256="237da176066fb0713004973e8a25888398b671e5f963e95d84f5d82f2313c575"
 
 # ── settings ────────────────────────────────────────────────────────────────
 #
