@@ -103,7 +103,7 @@ func TestStandardStack(t *testing.T) {
 	for _, s := range meta.Services {
 		sum += s.MemMiB
 	}
-	if meta.Title != "Bothy" || meta.Project != "bothy" || sum != 2048 || sum+meta.ReserveMiB != 3072 {
+	if meta.Title != "Bothy" || meta.Project != "bothy" || sum != 2176 || sum+meta.ReserveMiB != 3200 {
 		t.Errorf("standard: title %q project %q limits %d reserve %d (the gate must be the 3 GB budget)", meta.Title, meta.Project, sum, meta.ReserveMiB)
 	}
 	var ha []string

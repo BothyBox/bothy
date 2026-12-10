@@ -125,7 +125,7 @@ func TestPreflightRealMachines(t *testing.T) {
 		f := newHost()
 		f.mem = 500
 		got := joinChecks(run(f, in), "memory")
-		if !strings.Contains(got, "500 MiB available") || !strings.Contains(got, "960 MiB needed") {
+		if !strings.Contains(got, "500 MiB available") || !strings.Contains(got, "1088 MiB needed") {
 			t.Fatal(got)
 		}
 	})

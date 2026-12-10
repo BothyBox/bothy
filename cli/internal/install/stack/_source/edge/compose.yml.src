@@ -24,7 +24,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 128m
+          memory: 256m
     environment:
       DOCKER_API_VERSION: "1.44"
     extra_hosts:

@@ -29,7 +29,7 @@ ca=$(commit_of $A); cb=$(commit_of $B)
 # ---------------------------------------------------------------- install A
 "$(bin $A)" install --dry-run --bind 0.0.0.0 $(R $A) >/tmp/dry.txt || fail "dry-run rc"
 if grep -q "dry run: nothing was changed" /tmp/dry.txt && [ ! -e "$D" ] && [ ! -e "$C" ]; then ok "dry run printed the plan and created nothing"; else fail "dry run"; fi
-grep -q "960 MiB needed" /tmp/dry.txt && ok "RAM gate counts the files module: 960 MiB needed (128+64+256+512 reserve)" || fail "RAM gate line: $(grep memory /tmp/dry.txt)"
+grep -q "1088 MiB needed" /tmp/dry.txt && ok "RAM gate counts the files module: 1088 MiB needed (256+64+256+512 reserve)" || fail "RAM gate line: $(grep memory /tmp/dry.txt)"
 
 t0=$(now); "$(bin $A)" install --bind 0.0.0.0 $(R $A) >/tmp/i1.txt 2>&1 || { cat /tmp/i1.txt; fail "install rc"; }
 t1=$(now); echo "install took $(secs "$t0" "$t1")s"

@@ -42,8 +42,8 @@ func TestFullStack(t *testing.T) {
 	for _, mm := range m.Modules {
 		mem += mm.MemMiB
 	}
-	if mem != 5664 || m.ReserveMiB != 512 {
-		t.Errorf("full: %d MiB of limits + %d reserve, want 5664 + 512 (the budget question on #535)", mem, m.ReserveMiB)
+	if mem != 5792 || m.ReserveMiB != 512 {
+		t.Errorf("full: %d MiB of limits + %d reserve, want 5792 + 512 (the budget question on #535)", mem, m.ReserveMiB)
 	}
 	// host access: standard's four reviewed rows, the host-metrics reader (#557)
 	// and the portal's read proxy (#616)

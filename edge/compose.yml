@@ -168,10 +168,13 @@ services:
     # ever genuinely wanted it needs auth in front of it, not a bare Host rule -
     # and the name layer it relied on is gone,
     # so there is no name left to hang it on.
+    # 256m, not 128m: at 128m the cgroup was full of file pages and swap, and
+    # `traefik healthcheck` outran its 3s timeout, so a serving edge was marked
+    # unhealthy.
     deploy:
       resources:
         limits:
-          memory: 128m
+          memory: 256m
     # One network per thing that authenticates nobody, holding traefik and that
     # thing only:
     #

@@ -51,8 +51,8 @@ func TestFilesModuleIsReadOnlyAndRoutedReadOnly(t *testing.T) {
 	for _, s := range st.Meta.Services {
 		sum += s.MemMiB
 	}
-	if sum != 960 {
-		t.Errorf("RAM gate is %d MiB, want 960", sum)
+	if sum != 1088 {
+		t.Errorf("RAM gate is %d MiB, want 1088", sum)
 	}
 }
 

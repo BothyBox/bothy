@@ -204,8 +204,8 @@ modes:
     title: Bothy
     project: bothy
     # footprint-and-budgets.md s3: standard's hard budget is 3 GB (T). The
-    # default set's limits are 2048 MiB, so the RAM gate (limits + reserve) asks
-    # for exactly that budget. Mini keeps 512: its own budget is not the gate's.
+    # default set's limits are 2176 MiB (traefik is 256), so the RAM gate (limits +
+    # reserve) asks for 3200 MiB. Mini keeps 512: its own budget is not the gate's.
     reserve_mib: 1024
     publish:
       - {service: traefik, container: 80, env: BOTHY_HTTP_PORT, default: 80}
@@ -226,8 +226,8 @@ modes:
   full:
     title: Basecamp
     project: bothy
-    # The default set's limits add up to 5664 MiB; the reserve keeps the gate at
-    # limits + 512 = 6176 MiB of MemAvailable, so full's machine is 8 GB (decided
+    # The default set's limits add up to 5792 MiB; the reserve keeps the gate at
+    # limits + 512 = 6304 MiB of MemAvailable, so full's machine is 8 GB (decided
     # on #568, footprint-and-budgets.md s3; a 6 GB machine has ~5.3 GB available).
     reserve_mib: 512
     publish:
@@ -262,7 +262,7 @@ modules:
     core: true
     compose: edge/compose.yml
     services: [traefik]
-    memory_mib: 128
+    memory_mib: 256
     provides: [edge]
     modes: [mini, standard, full]
     # The repo's edge is written for the dev box: a docker provider with the

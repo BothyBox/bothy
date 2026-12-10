@@ -267,7 +267,7 @@ func TestFullInstallNeedsItsInputs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for _, want := range []string{"mode full (Basecamp)", "6176", "docker network create devnet", "a kubeconfig with no cluster",
+	for _, want := range []string{"mode full (Basecamp)", "6304", "docker network create devnet", "a kubeconfig with no cluster",
 		"up/keycloak@", "up/postgres@", "up/grafana@", "up/headlamp@", "up/oauth2-proxy@", "dry run: nothing was changed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("full dry run lacks %q:\n%s", want, out)
