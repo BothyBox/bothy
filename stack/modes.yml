@@ -385,6 +385,70 @@ modules:
         tmpfs_remove: [/audit, /var/lib/bothy/trash]
         env_set: [POLICY_FILE=/etc/bothy-files/policy-write.toml]
 
+  # Settings > Folders: WHAT Files serves, chosen by an admin in the browser
+  # instead of by a policy file. It runs nothing: it overlays the files and
+  # settings services. One host folder, the base (the installing user's home,
+  # --files-dir), is mounted READ-ONLY, and one folder inside it
+  # (--files-edit-dir) WRITABLE; an admin picks folders under the base, and a
+  # choice takes effect without recreating a container. The rules that no choice
+  # can loosen are in the policy (stack/installed/bothy-files-folders.policy.toml)
+  # and apps/bothy-common/bothy_common/safepath.py.
+  folders:
+    description: Settings > Folders - an admin chooses which folders of this machine Files serves, which may be edited and which are scanned for projects; with the config forms.
+    requires: [files-write, settings]
+    modes: [full]
+    inputs:
+      - name: FILES_DIR
+        flag: files-dir
+        kind: base-directory
+        description: the folder an admin may choose Files' folders from, mounted read-only (default - your home folder).
+      - name: FILES_EDIT_DIR
+        flag: files-edit-dir
+        kind: edit-directory
+        description: the one folder inside --files-dir that Files may be allowed to edit (default - its projects/ folder, when there is one).
+    files:
+      - {from: stack/installed/bothy-files-folders.policy.toml, to: bothy-files/policy/policy-folders.toml}
+    edge_files:
+      - {from: stack/installed/traefik/bothy-folders.yml}
+      - {from: edge/dynamic/bothy-config.yml}
+    # proved at every apply: without a login, the admin's route answers 401
+    health:
+      http:
+        - {path: /-/api/files/sources/status, contains: "\"error\""}
+    backup:
+      dirs: [bothy-files/config-trash]
+    overlays:
+      bothy-files:
+        volumes_add:
+          - ${FILES_DIR:-./base}:/repos/base:ro
+          - ${FILES_EDIT_DIR:-./edit}:/repos/edit:rw
+          - ../bothy-settings/share:/etc/bothy-sources:ro
+          - ./config-trash:/var/lib/bothy/config-trash:rw
+        tmpfs_remove: [/var/lib/bothy/config-trash]
+        env_set:
+          - POLICY_FILE=/etc/bothy-files/policy-folders.toml
+          - SOURCES_FILE=/etc/bothy-sources/sources.json
+          - BOTHY_FILES_EDIT_REL=${BOTHY_FILES_EDIT_REL:-}
+          - BOTHY_FILES_FORBID=${BOTHY_FILES_FORBID:-}
+          - BOTHY_FILES_BASE_LABEL=${FILES_DIR:-}
+      bothy-settings:
+        volumes_add: [./share:/share:rw]
+        env_set: [SOURCES_OUT=/share/sources.json, SOURCES_SEED=/share/seed.json]
+
+  # Download and preview of a file's raw bytes, and folder archives, as on the
+  # dev box: on their OWN origin (the sandbox port), never the portal's.
+  files-raw:
+    description: Preview, download and archive files from Files - served from a separate origin (port 8100), for signed-in viewers.
+    requires: [edge, notes, login]
+    modes: [full]
+    publish:
+      - {service: traefik, container: 8100, env: BOTHY_SANDBOX_PORT, default: 8100}
+    edge_files:
+      - {from: stack/installed/traefik/bothy-files-bytes.yml}
+    overlays:
+      traefik:
+        command_add: ["--entrypoints.sandbox.address=:8100"]
+
   # The THIRD module, and the proof that a module is data: it is the repo's own
   # prom/node-exporter service from monitoring/compose.yml, unchanged, with an
   # installed-box override. It is the one thing in the repo that is safe with no

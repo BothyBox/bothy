@@ -35,6 +35,7 @@ interval is a fact about the screen and the link you are on.
 | Layout & navigation | landing page, Overview section order and optional panels, reset remembered layout | this browser | - |
 | Data & refresh | poll interval, default chart range, retention (read from the config files), clear this browser's BothyBox data | this browser; Files for retention | viewer for retention |
 | Services & placement | `apps/bothy-collector/placement.yml` as a table; change a value a rule already sets | config forms | viewer to read, **editor** to change |
+| Folders | on an installed box, the folders Files serves: add by browsing, read-only or editable, scanned for projects ([files](files.md)) | `/-/api/settings/folders` | **admin** |
 | Users & roles | every account in realm `devbox`, its roles, password age, sessions | `/-/api/admin/users` | **operator** |
 | Credentials | every `.env` key, credential file and Keycloak client: set or not, mode, age, what reads it, the rotation command - **never a value** | `/-/api/admin/credentials` | **operator** |
 | Cluster | the namespaces and actions bothy-ops allows, its token, Headlamp | the served kube catalog | viewer; operator for the token age |

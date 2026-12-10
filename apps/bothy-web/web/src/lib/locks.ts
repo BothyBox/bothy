@@ -5,7 +5,7 @@
 
 import { apiFetch } from './http';
 
-export type LockScope = 'env' | 'configmap';
+export type LockScope = 'env' | 'configmap' | 'files';
 
 export interface LockRow {
   scope: LockScope;
@@ -25,6 +25,7 @@ export const LOCK_URL = '/-/api/settings/lock';
 export const SCOPE_TITLE: Record<LockScope, string> = {
   env: 'Compose environment values',
   configmap: 'Kubernetes ConfigMap keys',
+  files: 'Files',
 };
 
 export async function fetchLocks(signal?: AbortSignal): Promise<LockRow[]> {

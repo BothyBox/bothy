@@ -12,6 +12,9 @@
     PUT  /settings/lock              admin     set one switch {scope,category,locked,if_version}
     GET  /settings/inbox             viewer    the CALLER's inbox marks         {doc,version,updated_at}
     PUT  /settings/inbox             viewer    replace the caller's inbox marks {doc,if_version}
+    GET  /settings/folders           admin     the folders Files serves         {version,locked,sources}
+    PUT  /settings/folder            admin     add or change one                {source,was?,if_version}
+    POST /settings/folder/delete     admin     remove one                       {name,if_version}
     GET  /healthz                    local only, no edge route
 
 The tiers are decided at the edge (edge/dynamic/bothy-settings.yml, one exact
@@ -81,6 +84,7 @@ from bothy_common.http import JsonHandler, Refused, serve  # noqa: E402
 from bothy_settings import Store  # noqa: E402
 from bothy_settings import envkeys  # noqa: E402
 from bothy_settings import errors as E  # noqa: E402
+from bothy_settings import folders  # noqa: E402
 from bothy_settings import locks  # noqa: E402
 from bothy_settings import names  # noqa: E402
 from bothy_settings import render as _render  # noqa: E402
@@ -101,6 +105,37 @@ _lock = threading.Lock()
 # Where run/rendered.env goes (main() sets it). None: nothing is rendered.
 _state_dir: str | None = None
 _render_status: _render.Status | None = None
+
+
+# Where the folder list is handed to Files and the collector (SOURCES_OUT, set by
+# the installed stack's `folders` module). None: this box has no admin-managed
+# folders, and the routes answer 404.
+_sources_out: str | None = None
+_sources_error: str | None = None
+
+
+def render_folders(s: Store) -> None:
+    global _sources_error
+    if _sources_out is not None:
+        _sources_error = folders.render(s, _sources_out)
+
+
+def _folders_doc(s: Store) -> dict:
+    ver, recs = folders.read(s)
+    return {"version": ver, "sources": recs, "error": _sources_error,
+            "locked": not locks.is_unlocked(s, *folders.LOCK)}
+
+
+def _need_folders() -> None:
+    if _sources_out is None:
+        raise Refused("this box has no admin-managed folders", status=404)
+
+
+def _if_version(body: dict) -> int:
+    ver = body.get("if_version")
+    if isinstance(ver, bool) or not isinstance(ver, int):
+        raise Refused("if_version is required: an integer, 0 when there is no list yet", status=400)
+    return ver
 
 
 def render_env(s: Store, surface: str) -> None:
@@ -216,6 +251,10 @@ class Handler(JsonHandler):
         # would overwrite someone else's save with no 409. 0 = must not exist yet.
         if isinstance(ver, bool) or not isinstance(ver, int):
             raise Refused("if_version is required: an integer, 0 for a key that is not set yet", status=400)
+        # So has the folder list (PUT /settings/folder, admin): written here, an
+        # operator could choose what the box serves.
+        if module == folders.MODULE:
+            raise Refused("folders are changed only in Settings > Folders (admin)", status=403)
         # The lock switches have their own route, behind the admin gate. Written here,
         # an operator could unlock a category the admin route exists to guard.
         if locks.is_lock_key(module, key):
@@ -233,7 +272,7 @@ class Handler(JsonHandler):
             def modules(s: Store, _req: None) -> dict:
                 out: dict[str, list] = {}
                 for m in s.list_meta():
-                    if not m.is_secret:
+                    if not m.is_secret and m.module != folders.MODULE:
                         out.setdefault(m.module, []).append(_meta_doc(m, with_value=True))
                 st = _render_status
                 return {"modules": out,
@@ -259,6 +298,11 @@ class Handler(JsonHandler):
             def get_locks(s: Store, _req: None) -> dict:
                 return {"locks": locks.read_all(s)}
             return self._run(get_locks, "GET")
+        if route == "/settings/folders":
+            def get_folders(s: Store, _req: None) -> dict:
+                _need_folders()
+                return _folders_doc(s)
+            return self._run(get_folders, "GET")
         if route == "/settings/inbox":
             def inbox(s: Store, _req: None) -> dict:
                 return self._state_doc(s.get_user_state(self._person(), INBOX_NAMESPACE))
@@ -278,6 +322,17 @@ class Handler(JsonHandler):
                     raise Refused("if_version is required: an integer, 0 when there is none yet", status=400)
                 return self._state_doc(s.put_user_state(who, INBOX_NAMESPACE, doc, if_version=ver))
             return self._run(put_inbox, "PUT", MAX_INBOX_BODY)
+        if route == "/settings/folder":
+            def put_folder(s: Store, body: dict) -> dict:
+                _need_folders()
+                try:
+                    folders.put(s, body.get("source"), body.get("was"), actor=self.actor(),
+                                surface=SURFACE, if_version=_if_version(body))
+                except PermissionError as e:
+                    raise Refused(str(e), status=403) from None
+                render_folders(s)
+                return _folders_doc(s)
+            return self._run(put_folder, "PUT")
         if route == "/settings/lock":
             def put_lock(s: Store, body: dict) -> dict:
                 scope, cat, locked, ver = (body.get("scope"), body.get("category"), body.get("locked"),
@@ -312,6 +367,17 @@ class Handler(JsonHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         route = self.route
+        if route == "/settings/folder/delete":
+            def delete_folder(s: Store, body: dict) -> dict:
+                _need_folders()
+                try:
+                    folders.delete(s, body.get("name"), actor=self.actor(), surface=SURFACE,
+                                   if_version=_if_version(body))
+                except PermissionError as e:
+                    raise Refused(str(e), status=403) from None
+                render_folders(s)
+                return _folders_doc(s)
+            return self._run(delete_folder, "POST")
         if route == "/settings/secret/generate":
             def generate(s: Store, body: dict) -> dict:
                 module, key, ver = self._target(body)
@@ -353,7 +419,7 @@ _internal: "sockserve.Running | None" = None
 
 
 def main() -> None:
-    global _store, _internal, _state_dir
+    global _store, _internal, _state_dir, _sources_out
     configure_audit_logging()
     _store = open_store()
     with _lock:
@@ -369,6 +435,11 @@ def main() -> None:
     _state_dir = state
     with _lock:
         render_env(_store, "bootstrap")
+        if os.environ.get("SOURCES_OUT"):
+            _sources_out = os.environ["SOURCES_OUT"]
+            folders.register(_store)
+            folders.seed(_store, os.environ.get("SOURCES_SEED", ""))
+            render_folders(_store)
     try:
         serve(PORT, Handler, f"bothy-settings on :{PORT} (key {_store.key_id})")
     except OSError as e:

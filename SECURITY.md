@@ -1158,6 +1158,57 @@ and `GET` and `PUT /-/api/settings/inbox`, behind `sso-viewer`;
 
 ---
 
+### 10. Admin-chosen folders (installed `full`): the file names, the box decides
+
+On an installed box what Bothy Files serves is chosen in Settings > Folders
+(`folders` module), not written in a policy file. Choosing needs the `admin`
+role, a lock switch that starts locked, and is audited.
+
+**The mounts.** One host folder, the base (`--files-dir`, the installing user's
+home by default), is mounted into bothy-files **read-only**. One folder inside
+it (`--files-edit-dir`, by default `projects/`) is mounted again **writable**;
+it may not be the base itself or anything hidden. A folder chosen in the browser
+is editable only if it lies inside that second mount, so no choice made there,
+and no bug in the app's path checks, can make `~/.bashrc` or `~/.ssh` writable.
+
+**Why a mount as wide as the home is acceptable.** It is what the checkout box
+already does (`roots.home` mounts `$HOME` read-only), and it is the price of a
+change taking effect without recreating a container. Mounting it serves nothing:
+with no list, the only root is the notes folder. The honest cost: a process that
+took over the bothy-files container could read everything under the base that
+the installing user can, including what the rules below hide, and could write
+inside the edit folder. It has no route out except Traefik, no published port,
+a read-only filesystem and no capabilities. Name a narrower base to narrow it.
+
+**What no choice can expose**, enforced in `bothy_common/safepath.py` on every
+file of every source by its path from the base, not by the source's name:
+
+* a top-level dot entry of the base (`.ssh`, `.config` and so `~/.config/bothy`,
+  `.local` and so the default install root, `.bashrc`, tool credentials);
+* a top-level `backups/`;
+* `.ssh`, `.gnupg`, `secrets`, `.git` and the other `[deny]` names at any depth;
+* the install root and the config dir, wherever they were put;
+* the live state of any BothyBox checkout under the base (its `.env`, tokens,
+  audit logs: the dev box's `roots.stacks.deny_paths`), and the files that mark
+  it as one cannot be deleted from a browser;
+* anything reached through a symlink out of the source, and a source whose
+  folder is, or later becomes, a symlink.
+
+**What an admin can expose:** every other file under the base, to `viewer`,
+including a project's `.env` (marked, not hidden, as on the dev box), and for
+editing to `editor` inside the edit folder. An admin choosing the whole base is
+choosing the dev box's `home` root.
+
+**It fails closed.** The list (`bothy-settings/share/sources.json`, read-only to
+bothy-files) only names folders. Missing, unparseable, or holding one bad record:
+no folder is served. Widening the base is a decision at a shell on the host
+(`bothy` re-run with `--files-dir`), never in a browser.
+
+Raw bytes and archives (`files-raw`) are served only from the sandbox origin
+(:8100) to `viewer`, as on the dev box.
+
+---
+
 ## Accepted risks
 
 These are decisions, not oversights. They are listed here so that a reader can

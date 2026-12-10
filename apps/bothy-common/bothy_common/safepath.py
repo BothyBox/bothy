@@ -40,11 +40,15 @@ import hashlib
 import os
 import re
 import stat
+import sys
+import threading
 import time
 import tomllib
 import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
+
+from . import sources as _sources
 
 # ── the policy is DECLARED, not coded ───────────────────────────────────────
 #
@@ -122,6 +126,8 @@ def _load_policy(path: str) -> dict:
     # [config] - the form patcher's narrower rules. Checked as strictly as the
     # rest, because the config tier's own policy failed closed on every one of
     # these before it was merged in, and a merge is not a reason to relax.
+    _check_base(doc.get("base"))
+
     cfg = doc.get("config")
     if not isinstance(cfg, dict):
         raise PolicyError("policy is missing [config]")
@@ -155,6 +161,25 @@ def _load_policy(path: str) -> dict:
         raise PolicyError("policy declares no [config.snapshots].path")
     _check_snapshot_dir(csnaps["path"])
     return doc
+
+
+def _check_base(base: object) -> None:
+    """[base] - only on a box whose folders an admin manages (an installed one).
+    Optional; present, it must be complete: a half-declared base would serve
+    folders without the rules that make them safe to serve."""
+    if base is None:
+        return
+    if not isinstance(base, dict):
+        raise PolicyError("[base] is not a table")
+    for key in ("path", "edit"):
+        if not isinstance(base.get(key), str) or not os.path.isdir(base[key]):
+            raise PolicyError(f"[base].{key} is not a mounted directory")
+    for key in ("checkout_markers", "checkout_deny_paths"):
+        v = base.get(key)
+        if (not isinstance(v, list) or not v
+                or not all(isinstance(x, str) and x.strip("/") and not x.startswith("/")
+                           and not ({"..", ".", ""} & set(x.strip("/").split("/"))) for x in v)):
+            raise PolicyError(f"[base].{key} must be a non-empty list of relative paths")
 
 
 def _check_snapshot_dir(path: str) -> None:
@@ -297,6 +322,246 @@ GIT_ROOTS: dict[str, str] = {
 # grow into a declared policy rather than stay a Python constant.
 def root_policy(root_key: str) -> dict:
     return ROOT_POLICY.get(root_key, {})
+
+
+# ── admin-managed folder sources (Settings > Folders) ───────────────────────
+#
+# An installed box mounts ONE host folder, the BASE (the user's home by
+# default), READ-ONLY, and at most one folder inside it again WRITABLE (the
+# edit area). Which folders are served, under what name and whether they may be
+# edited is not in this policy: an admin chooses it, bothy-settings renders it
+# to sources.json, and this module re-reads that file when it changes, so a
+# change needs no restart.
+#
+# The file only ever NAMES folders. Everything that keeps them safe is here and
+# in the mounts, and none of it can be loosened from the file:
+#
+#   * a source is served from the read-only mount unless it may be edited AND
+#     lies inside the edit area - so the kernel, not this code, refuses a write
+#     anywhere else;
+#   * the base's rules apply to every file of every source, by its path from the
+#     base: no top-level dot entry, no `backups`, no .ssh/.gnupg/secrets/.git
+#     anywhere, never the install root or the config dir, and inside any BothyBox
+#     checkout the same live-state refusals the dev box's `stacks` root has;
+#   * a source whose folder is (or has become) a symlink is not served.
+#
+# FAILS CLOSED: a file that is missing, unreadable or not exactly right serves
+# no dynamic source at all.
+BASE_POLICY: dict | None = POLICY.get("base")
+SOURCES_FILE = os.environ.get("SOURCES_FILE", "")
+
+
+@dataclass(frozen=True)
+class Source:
+    name: str
+    path: str          # from the base, "" = the base itself
+    root_dir: str      # where it is served from: under the base, or the edit area
+    real: str          # what realpath(root_dir) must still be
+    write: bool        # the effective answer, not only what was asked for
+    projects: bool
+    note: str          # why an editable source is read-only; "" otherwise
+
+
+_STATIC_ROOTS: dict[str, str] = dict(ROOTS)
+_STATIC_WRITABLE = frozenset(WRITABLE_ROOTS)
+_STATIC_ALIAS = frozenset(ALIAS_ROOTS)
+_DYNAMIC: dict[str, Source] = {}
+_SEEN_DYNAMIC: set[str] = set()   # only grows: a name that was ever dynamic is never static
+_SOURCE_ERRORS: dict[str, str] = {}
+_SOURCES_SIG: object = None
+_SOURCES_LOCK = threading.Lock()
+
+
+def _forbidden() -> tuple[str, ...]:
+    """Base-relative folders never served: the install root and the config dir,
+    as the installer found them inside the base (BOTHY_FILES_FORBID, entries
+    `base/<path>`; any other entry is a placeholder and names nothing)."""
+    out = []
+    for e in os.environ.get("BOTHY_FILES_FORBID", "").split(":"):
+        if e.startswith("base/") and e[5:].strip("/"):
+            out.append(e[5:].strip("/"))
+    return tuple(out)
+
+
+def _edit_rel() -> str | None:
+    """Where the edit area lies inside the base, or None when there is none.
+
+    The installer says (BOTHY_FILES_EDIT_REL) and the filesystem confirms: the
+    two paths must be the SAME directory, or nothing is editable."""
+    if not BASE_POLICY:
+        return None
+    rel = os.environ.get("BOTHY_FILES_EDIT_REL", "")
+    try:
+        rel = _sources.clean_path(rel)
+    except _sources.SourceError:
+        return None
+    if not rel:
+        return None
+    base = os.path.realpath(BASE_POLICY["path"])
+    inside = os.path.join(base, rel)
+    try:
+        if os.path.realpath(inside) != inside or not os.path.samefile(inside, BASE_POLICY["edit"]):
+            return None
+    except OSError:
+        return None
+    return rel
+
+
+def folder_refusal(path: str) -> str | None:
+    """Why a base-relative folder may not be a source (or be browsed), or None."""
+    assert BASE_POLICY
+    parts = path.split("/") if path else []
+    if _sources.hidden(parts) or set(parts) & DENY_COMPONENTS:
+        return "never served: credentials, backups or generated files"
+    if any(_sources.within(path, f) for f in _forbidden()):
+        return "never served: it is part of this BothyBox install"
+    base = os.path.realpath(BASE_POLICY["path"])
+    full = os.path.join(base, path) if path else base
+    if os.path.realpath(full) != full:
+        return "it is a symlink, or reached through one; choose the real folder"
+    if not os.path.isdir(full):
+        return "no such folder"
+    try:
+        _refuse_checkout(parts)
+    except PathRefused as e:
+        return str(e)
+    return None
+
+
+def editable_dir(path: str) -> str | None:
+    """The writable view of a base-relative folder, or None when it has none."""
+    rel = _edit_rel()
+    if rel is None or not path or not _sources.within(path, rel):
+        return None
+    edit = os.path.realpath(BASE_POLICY["edit"])
+    sub = path[len(rel):].strip("/")
+    full = os.path.join(edit, sub) if sub else edit
+    return full if os.path.realpath(full) == full and os.path.isdir(full) else None
+
+
+def edit_area() -> str | None:
+    return _edit_rel()
+
+
+def _build_source(rec: dict) -> Source:
+    why = folder_refusal(rec["path"])
+    if why:
+        raise _sources.SourceError(why)
+    base = os.path.realpath(BASE_POLICY["path"])
+    full = os.path.join(base, rec["path"]) if rec["path"] else base
+    write, note = False, ""
+    if rec["capabilities"]["write"]:
+        w = editable_dir(rec["path"])
+        if w:
+            full, write = w, True
+        else:
+            rel = _edit_rel()
+            note = (f"read-only: only folders inside `{rel}` can be edited on this box" if rel
+                    else "read-only: this box was installed with no editable folder")
+    return Source(name=rec["name"], path=rec["path"], root_dir=full, real=full,
+                  write=write, projects=rec["capabilities"]["projects"], note=note)
+
+
+def refresh_sources() -> None:
+    """Re-read sources.json if it changed. Cheap (one stat) when it did not."""
+    global _SOURCES_SIG, _DYNAMIC, _SOURCE_ERRORS, ROOTS, WRITABLE_ROOTS, ALIAS_ROOTS, CONFIG_ROOTS
+    if not BASE_POLICY or not SOURCES_FILE:
+        return
+    with _SOURCES_LOCK:
+        try:
+            st = os.stat(SOURCES_FILE)
+            sig: object = (st.st_ino, st.st_mtime_ns, st.st_size)
+        except OSError:
+            sig = "missing"
+        if sig == _SOURCES_SIG:
+            return
+        recs: list[dict] = []
+        if sig != "missing":
+            try:
+                with open(SOURCES_FILE, encoding="utf-8") as fh:
+                    recs = _sources.loads(fh.read(1_000_000))
+            except (OSError, UnicodeDecodeError, _sources.SourceError) as e:
+                sys.stderr.write(f"sources: {SOURCES_FILE} refused, no folder is served: {e}\n")
+        dyn: dict[str, Source] = {}
+        errors: dict[str, str] = {}
+        for rec in recs:
+            if rec["name"] in _STATIC_ROOTS:
+                errors[rec["name"]] = "the box already has a root of this name"
+                continue
+            try:
+                dyn[rec["name"]] = _build_source(rec)
+            except (_sources.SourceError, OSError) as e:
+                errors[rec["name"]] = str(e)
+                sys.stderr.write(f"sources: {rec['name']} is not served: {e}\n")
+        # Names first, then the table, then the listings: a reader that sees a
+        # name in ROOTS with no entry here refuses it (resolve()).
+        _SEEN_DYNAMIC.update(dyn)
+        _DYNAMIC = dyn
+        _SOURCE_ERRORS = errors
+        ROOTS = {**_STATIC_ROOTS, **{n: s.root_dir for n, s in dyn.items()}}
+        WRITABLE_ROOTS = _STATIC_WRITABLE | {n for n, s in dyn.items() if s.write}
+        # The base itself repeats every other source under a second name.
+        ALIAS_ROOTS = _STATIC_ALIAS | ({n for n, s in dyn.items() if not s.path} if len(dyn) > 1 else set())
+        # The config forms patch the stack checkout and nothing else (see
+        # [config] in the policy): the source named `stacks`, if editable.
+        CONFIG_ROOTS = _STATIC_CONFIG | ({"stacks"} if "stacks" in dyn and dyn["stacks"].write else set())
+        _SOURCES_SIG = sig
+
+
+def source(root_key: str) -> Source | None:
+    return _DYNAMIC.get(root_key)
+
+
+def source_status() -> dict[str, dict]:
+    """{name: {ok, write, note}} for the admin's page."""
+    out = {n: {"ok": True, "write": s.write, "note": s.note} for n, s in _DYNAMIC.items()}
+    out.update({n: {"ok": False, "write": False, "note": why} for n, why in _SOURCE_ERRORS.items()})
+    return out
+
+
+def base_path(root_key: str, relpath: str) -> str | None:
+    """A file's path from the base, for a dynamic source; None for a static root."""
+    s = _DYNAMIC.get(root_key)
+    if s is None:
+        return None
+    rel = "" if relpath in (".", "") else relpath
+    return "/".join(p for p in (s.path, rel) if p)
+
+
+def _is_checkout(parts: list[str]) -> bool:
+    d = os.path.join(BASE_POLICY["path"], *parts)
+    return any(os.path.lexists(os.path.join(d, m)) for m in BASE_POLICY["checkout_markers"])
+
+
+def _refuse_checkout(parts: list[str]) -> None:
+    """The stack's live state, in ANY BothyBox checkout under the base, however
+    the path was reached: every folder above the file is asked."""
+    deny = tuple(BASE_POLICY["checkout_deny_paths"])
+    for i in range(len(parts)):
+        if _deny_paths_match(deny, parts[i:]) and _is_checkout(parts[:i]):
+            raise PathRefused("this path is excluded - it is live state (credentials, audit "
+                              "logs) of a BothyBox checkout")
+
+
+def _refuse_by_base_rules(path: str) -> None:
+    """The rules every file of every source is held to, by its base path."""
+    parts = path.split("/") if path else []
+    if _sources.hidden(parts) or set(parts) & DENY_COMPONENTS:
+        raise PathRefused("this path is excluded - credentials, backups or generated files")
+    if any(_sources.within(path, f) for f in _forbidden()):
+        raise PathRefused("this path is part of the BothyBox install and is never served")
+    _refuse_checkout(parts)
+
+
+def delete_refusal(res: "Resolved") -> str | None:
+    """A checkout's markers are what make its live state refused, so a source may
+    not delete them (editing one is fine: the rules ask only that it exists)."""
+    p = base_path(res.root_key, res.relpath)
+    if p is None:
+        return None
+    if any(p == m or p.endswith("/" + m) for m in BASE_POLICY["checkout_markers"]):
+        return "this file marks a BothyBox checkout, which keeps its secrets refused; remove it from a shell"
+    return None
 
 
 # ── one file, every root that reaches it (#540) ─────────────────────────────
@@ -529,6 +794,9 @@ def prune_dirs(root_key: str, rel_dir: str, dirnames: list[str]) -> list[str]:
     toplevel = rel_dir in ("", ".")
     deny_dots = toplevel and pol.get("deny_toplevel_dots")
     named = pol.get("deny_toplevel", ()) if toplevel else ()
+    here = base_path(root_key, rel_dir)
+    if here == "":      # at the top of the base: the base's own top-level rules
+        deny_dots, named = True, _sources.DENY_TOP
     return [d for d in dirnames
             if d not in DENY_COMPONENTS
             and not (deny_dots and d.startswith("."))
@@ -827,6 +1095,9 @@ ARCHIVE_WALK_SECONDS = 20            # phase-1 wall clock
 
 class PathRefused(Exception):
     """A path was not proven safe. The message is safe to show a user."""
+
+
+_STATIC_CONFIG = frozenset(CONFIG_ROOTS)
 
 
 # The overlap between roots is decided at START, like every other part of the
@@ -1204,7 +1475,12 @@ def resolve(root_key: str, rel: str, *, for_write: bool = False) -> Resolved:
     into a nearby legal one means an attack and a typo produce the same quiet
     success, and neither shows up anywhere.
     """
-    root_dir = ROOTS.get(root_key)
+    src = _DYNAMIC.get(root_key)
+    if src is not None:
+        root_dir = src.root_dir
+    else:
+        # A source that has just been removed is unknown, never a plain root.
+        root_dir = None if root_key in _SEEN_DYNAMIC else ROOTS.get(root_key)
     if root_dir is None:
         raise PathRefused(f"unknown root {root_key!r}")
 
@@ -1222,6 +1498,10 @@ def resolve(root_key: str, rel: str, *, for_write: bool = False) -> Resolved:
         raise PathRefused("path must be relative to the root")
 
     real_root = os.path.realpath(root_dir)
+    # A source's folder swapped for a symlink since it was loaded would move the
+    # whole root somewhere nobody chose.
+    if src is not None and real_root != src.real:
+        raise PathRefused("that folder is now a symlink; it is not served")
     candidate = os.path.realpath(os.path.join(real_root, rel))
 
     # THE check. Compare resolved-to-resolved, with a trailing separator so that
@@ -1243,6 +1523,8 @@ def resolve(root_key: str, rel: str, *, for_write: bool = False) -> Resolved:
     # it is named - and by EVERY root whose directory the path lands in, not only
     # the one it was asked through (#540): see refuse_by_root_rules().
     refuse_by_root_rules(root_key, relpath, candidate)
+    if src is not None:
+        _refuse_by_base_rules("/".join(p for p in (src.path, "" if relpath == "." else relpath) if p))
 
     # The FILENAME is no longer a refusal. It used to be - a name matching the
     # secret patterns was excluded outright - and [sensitive] in policy.toml
@@ -1253,6 +1535,8 @@ def resolve(root_key: str, rel: str, *, for_write: bool = False) -> Resolved:
     # stopping here.
 
     if for_write:
+        if src is not None and not src.write:
+            raise PathRefused(f"the {root_key!r} root is read-only")
         # NO EXTENSION CHECK. There was one - an allowlist of prose formats - and
         # [write] in policy.toml records why it is gone. In short: it did not
         # stop the risky edit, it stopped the risky edit from going through the

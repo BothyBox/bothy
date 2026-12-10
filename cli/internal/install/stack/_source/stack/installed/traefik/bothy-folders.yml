@@ -1,0 +1,44 @@
+# The folder sources' routes of an installed box (Settings > Folders). Shipped by
+# the `folders` module, which requires a login (through files-write), so this
+# file never reaches an edge without a forwardAuth gate.
+#
+# EVERY route is ADMIN: choosing what a box serves decides what every viewer can
+# read, so it is above `operator`. Exact Path() only; the folder
+# to browse travels in the query string, a write's in the body.
+#
+# The browse and status routes are served by bothy-files (it holds the mounts and
+# the rules), the list and its writes by bothy-settings (it holds the store, the
+# lock switch and the audit trail). The two strip and de-identify middlewares and
+# both services are defined by those modules' own routes.
+#
+# WARNING - the edge directory is rendered as a Go template: never write a
+# doubled brace here, not even in a comment.
+http:
+  routers:
+    bothy-folders-browse:
+      rule: "Path(`/-/api/files/sources/browse`) || Path(`/-/api/files/sources/status`)"
+      entryPoints: [web]
+      priority: 110
+      service: bothy-files
+      middlewares: [bothy-files-strip, files-deidentify, sso-admin, sso-errors]
+
+    bothy-folders-list:
+      rule: "Path(`/-/api/settings/folders`) && Method(`GET`)"
+      entryPoints: [web]
+      priority: 110
+      service: bothy-settings
+      middlewares: [bothy-settings-strip, settings-deidentify, sso-admin, sso-errors]
+
+    bothy-folders-put:
+      rule: "Path(`/-/api/settings/folder`) && Method(`PUT`)"
+      entryPoints: [web]
+      priority: 110
+      service: bothy-settings
+      middlewares: [bothy-settings-strip, settings-deidentify, sso-admin, sso-errors]
+
+    bothy-folders-delete:
+      rule: "Path(`/-/api/settings/folder/delete`) && Method(`POST`)"
+      entryPoints: [web]
+      priority: 110
+      service: bothy-settings
+      middlewares: [bothy-settings-strip, settings-deidentify, sso-admin, sso-errors]

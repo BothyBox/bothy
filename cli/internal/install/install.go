@@ -228,6 +228,7 @@ func EnvFile(st *Stack, o Options, images map[string]string, held map[string]str
 		b.WriteString(envLine("BOTHY_TEXTFILE_DIR", o.TextfileDir))
 	}
 	b.WriteString(inputEnv(st, o.Inputs))
+	b.WriteString(folderEnv(st, o))
 	b.WriteString(secretEnv(st, held))
 	return []byte(b.String())
 }

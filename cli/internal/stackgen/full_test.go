@@ -59,7 +59,7 @@ func TestFullStack(t *testing.T) {
 	for _, p := range m.Publish {
 		pub = append(pub, p.Service)
 	}
-	if strings.Join(pub, ",") != "traefik,grafana,oauth2-proxy-headlamp,postgres,keycloak" {
+	if strings.Join(pub, ",") != "traefik,grafana,traefik,oauth2-proxy-headlamp,postgres,keycloak" {
 		t.Errorf("publish rows: %v", pub)
 	}
 	// Postgres for this machine's tools (#596): loopback only, never --bind
@@ -112,7 +112,7 @@ func TestFullStack(t *testing.T) {
 	for _, i := range m.Inputs {
 		in = append(in, i.Name+":"+i.Flag+":"+map[bool]string{true: "required", false: "optional"}[i.Required])
 	}
-	if got := strings.Join(in, ","); got != "ALERT_EMAIL_TO:alert-email:optional,BOX_IP:box-ip:required,DEV_LOGIN_USER:login-email:required,GF_SMTP_ENABLED:smtp-enabled:optional,GF_SMTP_FROM_ADDRESS:smtp-from:optional,"+
+	if got := strings.Join(in, ","); got != "ALERT_EMAIL_TO:alert-email:optional,BOX_IP:box-ip:required,DEV_LOGIN_USER:login-email:required,FILES_DIR:files-dir:optional,FILES_EDIT_DIR:files-edit-dir:optional,GF_SMTP_ENABLED:smtp-enabled:optional,GF_SMTP_FROM_ADDRESS:smtp-from:optional,"+
 		"GF_SMTP_FROM_NAME:smtp-from-name:optional,GF_SMTP_HOST:smtp-host:optional,GF_SMTP_STARTTLS_POLICY:smtp-starttls:optional,GF_SMTP_USER:smtp-user:optional,"+
 		"GRAFANA_ADMIN_EMAIL:grafana-email:optional,GRAFANA_USER:grafana-user:optional,KUBE_CONTEXT:kube-context:optional,NOTES_DIR:notes-dir:optional" {
 		t.Errorf("inputs: %s", got)
@@ -140,7 +140,7 @@ func TestFullStack(t *testing.T) {
 		}
 	}
 	for _, hr := range m.Verify.HTTP {
-		want := strings.HasPrefix(hr.Path, "/-/api/prom/") || strings.HasPrefix(hr.Path, "/-/api/loki/") || hr.Path == "/-/api/files/write" || hr.Path == "/-/api/admin/users"
+		want := strings.HasPrefix(hr.Path, "/-/api/prom/") || strings.HasPrefix(hr.Path, "/-/api/loki/") || hr.Path == "/-/api/files/write" || hr.Path == "/-/api/files/sources/status" || hr.Path == "/-/api/admin/users"
 		if hr.BehindLogin != want {
 			t.Errorf("health %s behind_login=%v", hr.Path, hr.BehindLogin)
 		}
@@ -156,6 +156,75 @@ func TestFullStack(t *testing.T) {
 	checkGolden(t, "full-files-write.golden.yml", set.Files["traefik/dynamic/bothy-files-write.yml"])
 	checkFilesWritable(t, set)
 	checkSettingsAdmin(t, set)
+	checkFolders(t, set)
+}
+
+// checkFolders: Settings > Folders and what came with it. The base is mounted
+// read-only and the edit folder is the one writable view of it; the admin's
+// routes are admin-gated; bytes are served only from the sandbox origin, to
+// viewers; and the config forms keep the dev box's gates.
+func checkFolders(t *testing.T, set *SetOut) {
+	t.Helper()
+	c := string(set.Compose)
+	for _, must := range []string{
+		"      - ${FILES_DIR:-./bothy-files/base}:/repos/base:ro\n",
+		"      - ${FILES_EDIT_DIR:-./bothy-files/edit}:/repos/edit:rw\n",
+		"      - ./bothy-settings/share:/etc/bothy-sources:ro\n",
+		"      - ./bothy-settings/share:/share:rw\n",
+		"      - ./bothy-files/config-trash:/var/lib/bothy/config-trash:rw\n",
+		"POLICY_FILE: /etc/bothy-files/policy-folders.toml",
+	} {
+		if !strings.Contains(c, must) {
+			t.Errorf("full's compose lacks %q", must)
+		}
+	}
+	if strings.Count(c, "/repos/base") != 1 {
+		t.Error("the base is mounted more than once")
+	}
+	type router struct {
+		Rule        string   `yaml:"rule"`
+		EntryPoints []string `yaml:"entryPoints"`
+		Middlewares []string `yaml:"middlewares"`
+	}
+	got := map[string]router{}
+	for p, b := range set.Files {
+		if !strings.HasPrefix(p, "traefik/dynamic/") {
+			continue
+		}
+		var doc struct {
+			HTTP struct {
+				Routers map[string]router `yaml:"routers"`
+			} `yaml:"http"`
+		}
+		if err := yaml.Unmarshal(b, &doc); err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+		for n, r := range doc.HTTP.Routers {
+			got[n] = r
+		}
+	}
+	for name, want := range map[string]struct{ entry, gate string }{
+		"bothy-folders-browse": {"web", "sso-admin"}, "bothy-folders-list": {"web", "sso-admin"},
+		"bothy-folders-put": {"web", "sso-admin"}, "bothy-folders-delete": {"web", "sso-admin"},
+		"bothy-files-download": {"sandbox", "sso-viewer"},
+		"bothy-config-read":    {"web", "sso-viewer"}, "bothy-config-write": {"web", "sso-editor"},
+	} {
+		r, ok := got[name]
+		if !ok {
+			t.Errorf("full's edge lacks router %s", name)
+			continue
+		}
+		if strings.Join(r.EntryPoints, ",") != want.entry || !containsStr(r.Middlewares, want.gate) ||
+			len(r.Middlewares) < 2 || !strings.HasSuffix(r.Middlewares[1], "-deidentify") {
+			t.Errorf("router %s: entry %v middlewares %v, want %s behind deidentify and %s", name, r.EntryPoints, r.Middlewares, want.entry, want.gate)
+		}
+	}
+	for n, r := range got {
+		bytes := strings.Contains(r.Rule, "/-/api/files/raw") || strings.Contains(r.Rule, "/-/api/files/archive")
+		if bytes != containsStr(r.EntryPoints, "sandbox") {
+			t.Errorf("router %s: raw bytes and the sandbox origin go together: %q on %v", n, r.Rule, r.EntryPoints)
+		}
+	}
 }
 
 // checkSettingsAdmin (#596): Settings > Users, Credentials, Backups and Audit
@@ -288,7 +357,6 @@ func checkFilesWritable(t *testing.T, set *SetOut) {
 		"${NOTES_DIR:-./bothy-files/notes}:/repos/notes:rw",
 		"./bothy-files/trash:/var/lib/bothy/trash:rw",
 		"./bothy-files/audit:/audit:rw",
-		"POLICY_FILE: /etc/bothy-files/policy-write.toml",
 	} {
 		if !strings.Contains(c, must) {
 			t.Errorf("full's compose lacks %q", must)
@@ -320,15 +388,6 @@ func checkFilesWritable(t *testing.T, set *SetOut) {
 		r := doc.HTTP.Routers[n]
 		if r.Rule != rule || strings.Join(r.Middlewares, ",") != "bothy-files-strip,files-deidentify,sso-editor,sso-errors" {
 			t.Errorf("router %s: %q %v, want %q behind strip, deidentify, sso-editor, sso-errors", n, r.Rule, r.Middlewares, rule)
-		}
-	}
-	for p, b := range set.Files {
-		if strings.HasPrefix(p, "traefik/dynamic/") {
-			for _, bad := range []string{"`/-/api/config", "`/-/api/files/raw`", "`/-/api/files/archive`"} {
-				if strings.Contains(string(b), bad) {
-					t.Errorf("%s routes %s (a rule, not a comment)", p, bad)
-				}
-			}
 		}
 	}
 	backed := map[string]bool{}

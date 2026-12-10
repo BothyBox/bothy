@@ -126,7 +126,7 @@ func TestFullServesTheNotesWritableBehindTheEditorGate(t *testing.T) {
 	}
 	sd := b.o.stackDir()
 	c, _ := os.ReadFile(filepath.Join(sd, "compose.yml"))
-	for _, must := range []string{"${NOTES_DIR:-./bothy-files/notes}:/repos/notes:rw", "./bothy-files/trash:/var/lib/bothy/trash:rw", "./bothy-files/audit:/audit:rw", "POLICY_FILE: /etc/bothy-files/policy-write.toml"} {
+	for _, must := range []string{"${NOTES_DIR:-./bothy-files/notes}:/repos/notes:rw", "./bothy-files/trash:/var/lib/bothy/trash:rw", "./bothy-files/audit:/audit:rw", "POLICY_FILE: /etc/bothy-files/policy-folders.toml", "${FILES_DIR:-./bothy-files/base}:/repos/base:ro"} {
 		if !strings.Contains(string(c), must) {
 			t.Errorf("full's compose lacks %q", must)
 		}

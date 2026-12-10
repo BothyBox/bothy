@@ -25,7 +25,7 @@ var closedPortUsers = map[int]string{
 	3100: "Loki's API, and the in-cluster Alloy DaemonSet that pushes pod logs to the host's :3100 (k8s/monitoring/alloy.yaml): its pushes fail; the cluster module's Alloy reads pod logs through the API server instead (k8s/monitoring/pod-logs-rbac.yaml)",
 	9100: "node-exporter's page: on the installed box /-/api/node/metrics",
 	8082: "cAdvisor's UI: it holds the host, so an installed box never publishes it; its numbers are in VictoriaMetrics and Grafana",
-	8100: "the Files sandbox origin (raw file bytes, archives): an installed box routes neither",
+	8100: "the Files sandbox origin (raw file bytes, archives): the files-raw module serves it",
 }
 
 // envKeyConsequence: what stops when a checkout .env key is left behind.

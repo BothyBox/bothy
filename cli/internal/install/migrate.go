@@ -277,10 +277,11 @@ type migration struct {
 	rec         *MigrationRecord // an earlier migration of this root, if any
 	receipt     *Receipt
 	imageTag    string
-	addModules  []string // beyond the mode's preset (the cluster overlay, carried)
-	ociFile     string   // the checkout's oci-auth.env, carried as oci-sources (#596)
-	ociSkip     string   // why an oci-auth.env that exists is not carried
-	asideBefore []byte   // the receipt a --back put aside, as it was
+	addModules  []string       // beyond the mode's preset (the cluster overlay, carried)
+	folders     []folderSource // the checkout's Files roots, seeded into Settings > Folders
+	ociFile     string         // the checkout's oci-auth.env, carried as oci-sources (#596)
+	ociSkip     string         // why an oci-auth.env that exists is not carried
+	asideBefore []byte         // the receipt a --back put aside, as it was
 	clusterFrom string
 }
 
@@ -408,6 +409,7 @@ func inventory(ctx context.Context, h Host, mo MigrateOptions) (*migration, erro
 		}
 	}
 	m.readVolumes(ctx, h)
+	m.readFolders()
 	m.readSecrets()
 	m.readState()
 	m.readUnits(ctx, h)
@@ -758,6 +760,10 @@ func (m *migration) readSecrets() {
 		case in.Required:
 			m.refuse("%s is not in the checkout's .env: pass --%s (%s)", in.Name, in.Flag, in.Description)
 		}
+	}
+	if m.st.hasModule("folders") {
+		// read by readFolders as the base and the projects folder
+		declared["HOME_ROOT"], declared["PROJECTS_ROOT"] = true, true
 	}
 	for k := range m.env {
 		if !declared[k] {
@@ -1264,6 +1270,7 @@ func (m *migration) print(p func(string, ...any)) {
 		}
 	}
 
+	m.printFolders(p)
 	if g := m.grafana(); len(g) > 0 {
 		p("\nGrafana (what the installed box has, item by item):")
 		for _, l := range g {
@@ -1381,7 +1388,9 @@ func (m *migration) print(p func(string, ...any)) {
 		p("  - paths.tsv row %s: this binary does not know where it belongs", u)
 	}
 	p("  - containers and images are not moved: the installed stack runs the release's images by digest")
-	if m.st.hasModule("files-write") {
+	if m.st.hasModule("folders") {
+		p("  - Files: the folders are carried (above); the config forms edit the `stacks` folder's placement.yml, but renaming a project from the portal needs Docker's container list, which an installed box does not give the browser")
+	} else if m.st.hasModule("files-write") {
 		p("  - Files on the installed box serves the notes folder only (no home, projects or stacks roots, no config forms, no sandbox origin); editors save into the folder itself, with snapshots in <root>/stack/bothy-files/trash")
 	} else {
 		p("  - Files on the installed box is a read-only notes reader (no write routes, no sandbox origin)")
@@ -1600,6 +1609,12 @@ func (m *migration) apply(ctx context.Context, h Host, out io.Writer) error {
 
 	// 5. live state: copies, verified by hash; a different earlier copy is moved aside, never deleted
 	p("\n-> copying live state")
+	if len(m.folders) > 0 {
+		if err := writeFolderSeed(o, m.folders); err != nil {
+			return fail("write the Files folders", err)
+		}
+		p("   wrote %d Files folder(s) for Settings > Folders", len(m.folders))
+	}
 	for _, r := range m.state {
 		if r.Dst == "" || !r.exists || r.Bind {
 			continue

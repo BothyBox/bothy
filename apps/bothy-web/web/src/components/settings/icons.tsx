@@ -3,7 +3,7 @@
 
 import {
   Activity, Archive, Bell, Download, Info, KeyRound, Lock, LayoutPanelLeft, Palette, RefreshCw, ScrollText,
-  Ship, UserRound, Users, Waypoints, type LucideIcon,
+  Ship, UserRound, Users, Waypoints, FolderTree, type LucideIcon,
 } from 'lucide-react';
 import { Icon, type IconSize } from '../ui/Icon';
 
@@ -14,6 +14,7 @@ const ICONS: Record<string, LucideIcon> = {
   refresh: RefreshCw,
   waypoints: Waypoints,
   users: Users,
+  folder: FolderTree,
   key: KeyRound,
   lock: Lock,
   ship: Ship,

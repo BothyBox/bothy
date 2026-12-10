@@ -67,6 +67,13 @@ CATEGORIES: tuple[Category, ...] = (
     Category("configmap", "manifests", "Set in the manifests"),
 )
 
+# A switch only some boxes have: it exists once its feature registers the field
+# (folders.register, on a box whose folders an admin manages), so a box without
+# the feature never lists it. Starts locked, like Bothy's own environment.
+OPTIONAL: tuple[Category, ...] = (
+    Category("files", "folders", "The folders Files serves"),
+)
+
 HOST_ONLY = frozenset({("env", "socket-acl"), ("env", "boundary")})
 
 KEYS = frozenset(c.key for c in CATEGORIES)
@@ -78,7 +85,7 @@ def is_lock_key(module: str, key: str) -> bool:
 
 
 def find(scope: object, category: object) -> Category:
-    for c in CATEGORIES:
+    for c in CATEGORIES + OPTIONAL:
         if c.scope == scope and c.id == category:
             return c
     # Not echoed: the request names are caller text.
@@ -126,7 +133,7 @@ def is_unlocked(store, scope: str, category: str) -> bool:
 def read_all(store) -> list[dict]:
     metas = {m.key: m for m in store.list_meta(MODULE)}
     out = []
-    for c in CATEGORIES:
+    for c in CATEGORIES + tuple(o for o in OPTIONAL if o.key in metas):
         m = metas.get(c.key)
         is_set = bool(m and m.set)
         out.append({

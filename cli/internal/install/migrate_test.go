@@ -136,7 +136,7 @@ func newMigBox(t *testing.T) *migBox {
 	add("victoriametrics", "monitoring", "monitoring", "monitoring/compose.yml,monitoring/compose.cluster.yml", "", "vm:1")
 	add("grafana", "monitoring", "monitoring", "monitoring/compose.yml,monitoring/compose.cluster.yml", "0.0.0.0:3000->3000/tcp", "grafana:12")
 	add("bothy-web", "bothy", "apps/bothy", "apps/bothy/compose.yml", "", "bothy-web:abc123")
-	add("bothy-files", "bothy", "apps/bothy", "apps/bothy/compose.yml", "0.0.0.0:8100->8100/tcp", "bothy-files:abc123")
+	add("bothy-files", "bothy", "apps/bothy", "apps/bothy/compose.yml", "0.0.0.0:8100->8100/tcp, 0.0.0.0:9100->9100/tcp", "bothy-files:abc123")
 	add("bothy-settings", "bothy", "apps/bothy", "apps/bothy/compose.yml", "", "bothy-settings:abc123")
 	add("bothy-settings-init", "bothy", "apps/bothy", "apps/bothy/compose.yml", "", "bothy-settings:abc123")
 	b.cs["bothy-settings-init"].State = "exited" // a job: removed with its project, never started by the way back
@@ -397,7 +397,6 @@ func TestMigrateDryRunChangesNothing(t *testing.T) {
 		"copy       settings store",
 		"copy       master key",
 		"bind       notes                    " + filepath.Join(b.home, "claude-notes") + " -> /repos/notes in bothy-files, writable by editors (NOTES_DIR", // full has files-write (#580)
-		"editors save into the folder itself",
 		"NOTES_DIR      from the checkout's NOTES_ROOT",
 		"copy       BOTHY_OPS_SECRETS", // the cluster tier's token, carried
 		"not moved  BOTHY_FILES_AUDIT",
@@ -407,7 +406,10 @@ func TestMigrateDryRunChangesNothing(t *testing.T) {
 		"system stacks-backup.timer",
 		"sudo systemctl disable --now stacks-backup.timer",
 		"80    traefik",
-		"8100  bothy-files            -> closed",
+		"8100  bothy-files            -> traefik (installed)",
+		"Files folders (Settings > Folders; chosen from",
+		"stacks     ",
+		"the config forms edit the `stacks` folder's placement.yml",
 		"8110  -                      -> oauth2-proxy-headlamp (installed, new)",
 		"are REMOVED (containers only: no volume, no file)",
 		"then: bothy install --mode full plus cluster",
@@ -1080,8 +1082,9 @@ func TestMigrateDryRunNamesWhatIsLost(t *testing.T) {
 		"imported from " + oci,
 		"OCI_K8S_TOKEN", "OCI_K8S_CA",
 		"plus oci-sources,cluster",
-		"8100  bothy-files            -> closed",
-		"        used by: the Files sandbox origin",
+		"8100  bothy-files            -> traefik (installed)",
+		"9100  bothy-files            -> closed",
+		"        used by: node-exporter's page",
 		"close: anything on this machine that used them loses them",
 		".env GF_LOG_LEVEL: a Grafana setting the installed Grafana does not take",
 		"import     ", "GF_SMTP_PASSWORD",

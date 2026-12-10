@@ -858,10 +858,11 @@ func GenSet(fsys fs.FS, ms *Modes, mode string, names []string) (*SetOut, error)
 				// reviewed module of its own (files-write, which requires a
 				// login), never the input's.
 				if m := inputBindRe.FindStringSubmatch(vs); m != nil {
-					if !ms.moduleHasInput(vm, m[1], "directory") {
+					editable := ms.moduleHasInput(vm, m[1], "edit-directory")
+					if !editable && !ms.moduleHasInput(vm, m[1], "directory") && !ms.moduleHasInput(vm, m[1], "base-directory") {
 						return nil, fmt.Errorf("service %s: volume %q: %s is not a directory input of module %s", s, vs, m[1], vm)
 					}
-					if strings.Contains(m[2], "..") || (m[4] != "ro" && !(m[4] == "rw" && remount)) {
+					if strings.Contains(m[2], "..") || (m[4] != "ro" && !(m[4] == "rw" && (remount || editable && om != ""))) {
 						return nil, fmt.Errorf("service %s: volume %q: a bind chosen by an input must be ./relative by default and mounted read-only (:ro); only another module's overlay of the same folder may make it :rw", s, vs)
 					}
 					rel := path.Join(s, strings.TrimPrefix(m[2], "./"))
