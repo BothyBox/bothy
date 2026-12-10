@@ -420,7 +420,7 @@ func TestModeChangesKeepDataAndRollBack(t *testing.T) {
 	if kc, err := os.ReadFile(filepath.Join(b.o.ConfigDir, "kube", "kubeconfig")); err != nil || string(kc) != emptyKubeconfig {
 		t.Errorf("kubeconfig: %q %v", kc, err)
 	}
-	if !strings.Contains(out, "+dashboards,files-raw,files-write,folders,host-metrics,k8s-ui,postgres,postgres-port,settings-admin,sso") || !strings.Contains(out, "behind the login") {
+	if !strings.Contains(out, "+dashboards,files-raw,files-write,folders,host-metrics,k8s-ui,portal-api,postgres,postgres-port,settings-admin,sso") || !strings.Contains(out, "behind the login") {
 		t.Errorf("mode change output:\n%s", out)
 	}
 
