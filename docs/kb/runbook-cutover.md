@@ -60,6 +60,8 @@ The release's own images (4) are pulled **before** anything stops, so a slow net
 2. **The cluster namespaces.** The checkout's catalog names `thales-dev` and `thales-pre-prod`, but **`thales-dev` does not exist** in `thales-scc` today. migrate asks the cluster (`kubectl --context thales-scc get namespaces`, read only) and carries only `thales-pre-prod`, with a warning naming `thales-dev` (decision 1 on #542). No flag is needed; `--cluster-namespaces` still wins if given.
 3. **What relied on the closed ports:** `8428` (anything querying VictoriaMetrics directly; Grafana and the portal still do), `3100`, `9100`, `8082` and `8100`. Accept the loss, or plan a replacement. `5432` stays, on `127.0.0.1` only.
 4. **The admin pages** (Settings > Users etc.), loopback Postgres and the OCI data sources are carried by v0.4.1 (#596). Nothing to decide.
+5. **Do not cut over before #616:** on an installed `full` box the portal's Overview cannot reach its APIs (v0.4.1 and later).
+6. **Grafana's alert e-mail, host disk and update alerts** are carried only by a release newer than v0.4.1. With it, the dry run has a `Grafana` section (every line `carried` except the Traefik dashboard, #617), the `GF_SMTP_*`, `ALERT_EMAIL_TO` and `GRAFANA_*` names are inputs (the SMTP password an imported secret), the memory gate is 6144 MiB, and one more host-access row (`node-host`, `/` read-only) is printed. Section 3 below still describe v0.4.1's output.
 
 ## 1. Preflight (the day before, and again right before the window)
 
