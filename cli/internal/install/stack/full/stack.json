@@ -23,12 +23,16 @@
         "grafana/dashboards/node-exporter-full.json",
         "grafana/dashboards/postgres.json",
         "grafana/dashboards/traefik.json",
+        "grafana/provisioning/alerting/contactpoints.yml",
+        "grafana/provisioning/alerting/policies.yml",
+        "grafana/provisioning/alerting/rules.yml",
         "grafana/provisioning/dashboards/provider.yml",
         "grafana/provisioning/datasources/datasources.yml"
       ],
       "mkdirs": [
         "grafana/dashboards",
         "grafana/provisioning",
+        "grafana/provisioning/alerting",
         "grafana/provisioning/dashboards",
         "grafana/provisioning/datasources"
       ],
@@ -41,7 +45,19 @@
         }
       ],
       "secrets": [
-        "GRAFANA_PASSWORD"
+        "GRAFANA_PASSWORD",
+        "GF_SMTP_PASSWORD"
+      ],
+      "inputs": [
+        "GF_SMTP_ENABLED",
+        "GF_SMTP_HOST",
+        "GF_SMTP_USER",
+        "GF_SMTP_FROM_ADDRESS",
+        "GF_SMTP_FROM_NAME",
+        "GF_SMTP_STARTTLS_POLICY",
+        "ALERT_EMAIL_TO",
+        "GRAFANA_USER",
+        "GRAFANA_ADMIN_EMAIL"
       ]
     },
     {
@@ -109,6 +125,23 @@
       ],
       "overlays": [
         "bothy-files"
+      ]
+    },
+    {
+      "name": "host-metrics",
+      "description": "The machine's own disks and the updater's metrics for Grafana's disk and update alerts - a second node-exporter that reads the host filesystem read-only, publishes nothing and has no route.",
+      "mem_mib": 64,
+      "requires": [
+        "metrics"
+      ],
+      "provides": [],
+      "services": [
+        "node-host"
+      ],
+      "files": [],
+      "mkdirs": [],
+      "overlays": [
+        "victoriametrics"
       ]
     },
     {
@@ -497,6 +530,14 @@
       "mem_mib": 64
     },
     {
+      "name": "node-host",
+      "module": "host-metrics",
+      "image_key": "node-exporter",
+      "image_var": "BOTHY_IMAGE_NODE_EXPORTER",
+      "own": false,
+      "mem_mib": 64
+    },
+    {
       "name": "oauth2-proxy",
       "module": "sso",
       "image_key": "oauth2-proxy",
@@ -609,6 +650,7 @@
     "bothy-web/data",
     "grafana/dashboards",
     "grafana/provisioning",
+    "grafana/provisioning/alerting",
     "grafana/provisioning/dashboards",
     "grafana/provisioning/datasources",
     "keycloak-init/admin-client",
@@ -628,6 +670,9 @@
     "grafana/dashboards/node-exporter-full.json",
     "grafana/dashboards/postgres.json",
     "grafana/dashboards/traefik.json",
+    "grafana/provisioning/alerting/contactpoints.yml",
+    "grafana/provisioning/alerting/policies.yml",
+    "grafana/provisioning/alerting/rules.yml",
     "grafana/provisioning/dashboards/provider.yml",
     "grafana/provisioning/datasources/datasources.yml",
     "keycloak-init/init/keycloak-init.sh",
@@ -700,6 +745,10 @@
       "kind": "password"
     },
     {
+      "name": "GF_SMTP_PASSWORD",
+      "kind": "credential"
+    },
+    {
       "name": "GRAFANA_PASSWORD",
       "kind": "password"
     },
@@ -756,6 +805,14 @@
     }
   ],
   "host_access": [
+    {
+      "module": "host-metrics",
+      "service": "node-host",
+      "binds": [
+        "/"
+      ],
+      "reason": "node-exporter reads filesystem usage of the machine (disk alerts) and the updater's textfile metrics (update alerts) from the host filesystem. Read-only, as the installing user; it publishes no port and has no edge route; only VictoriaMetrics scrapes it."
+    },
     {
       "module": "logs",
       "service": "alloy",
@@ -839,6 +896,12 @@
   ],
   "inputs": [
     {
+      "name": "ALERT_EMAIL_TO",
+      "flag": "alert-email",
+      "kind": "emails",
+      "description": "where alert mail goes (one address, or several separated by ';' or ',')."
+    },
+    {
       "name": "BOX_IP",
       "flag": "box-ip",
       "kind": "address",
@@ -851,6 +914,54 @@
       "kind": "email",
       "required": true,
       "description": "the e-mail address of the first login. Keycloak signs in by e-mail; this person gets the viewer, editor, operator and admin roles. Its password is the generated DEV_LOGIN_PASSWORD secret."
+    },
+    {
+      "name": "GF_SMTP_ENABLED",
+      "flag": "smtp-enabled",
+      "kind": "bool",
+      "description": "true to let Grafana send mail (alerts)."
+    },
+    {
+      "name": "GF_SMTP_FROM_ADDRESS",
+      "flag": "smtp-from",
+      "kind": "email",
+      "description": "the address alert mail comes from."
+    },
+    {
+      "name": "GF_SMTP_FROM_NAME",
+      "flag": "smtp-from-name",
+      "kind": "text",
+      "description": "the sender's name."
+    },
+    {
+      "name": "GF_SMTP_HOST",
+      "flag": "smtp-host",
+      "kind": "hostport",
+      "description": "the SMTP server, host:port (for example smtp.example.org:587)."
+    },
+    {
+      "name": "GF_SMTP_STARTTLS_POLICY",
+      "flag": "smtp-starttls",
+      "kind": "starttls",
+      "description": "OpportunisticStartTLS (default), MandatoryStartTLS or NoStartTLS."
+    },
+    {
+      "name": "GF_SMTP_USER",
+      "flag": "smtp-user",
+      "kind": "text",
+      "description": "the SMTP login."
+    },
+    {
+      "name": "GRAFANA_ADMIN_EMAIL",
+      "flag": "grafana-email",
+      "kind": "email",
+      "description": "Grafana's admin e-mail (a new database only); also where alerts go without --alert-email."
+    },
+    {
+      "name": "GRAFANA_USER",
+      "flag": "grafana-user",
+      "kind": "text",
+      "description": "Grafana's admin login (a new database only; default admin)."
     },
     {
       "name": "KUBE_CONTEXT",

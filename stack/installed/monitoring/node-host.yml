@@ -1,0 +1,33 @@
+# The `host-metrics` module of stack/modes.yml (#557), installed boxes only; a
+# checkout box never runs this file (its one node-exporter already mounts the
+# host, monitoring/compose.yml). The image is named here without a tag or
+# digest on purpose: the generator takes only its name, and what is installed
+# is the release manifest's digest of monitoring/compose.yml's pin.
+#
+# The textfile directory is read THROUGH the host mount (BOTHY_TEXTFILE_DIR is
+# written to the stack's .env by `bothy install`), so the module needs no bind
+# beyond the one host_access row it declares.
+services:
+  node-host:
+    image: prom/node-exporter
+    restart: unless-stopped
+    command:
+      - --path.rootfs=/host
+      - --collector.textfile.directory=/host${BOTHY_TEXTFILE_DIR:-/nonexistent}
+    volumes:
+      - /:/host:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "-T", "3", "http://127.0.0.1:9100/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+    networks: [devnet]
+
+networks:
+  devnet:
+    external: true

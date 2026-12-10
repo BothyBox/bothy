@@ -42,16 +42,16 @@ func TestFullStack(t *testing.T) {
 	for _, mm := range m.Modules {
 		mem += mm.MemMiB
 	}
-	if mem != 5568 || m.ReserveMiB != 512 {
-		t.Errorf("full: %d MiB of limits + %d reserve, want 5568 + 512 (the budget question on #535)", mem, m.ReserveMiB)
+	if mem != 5632 || m.ReserveMiB != 512 {
+		t.Errorf("full: %d MiB of limits + %d reserve, want 5632 + 512 (the budget question on #535)", mem, m.ReserveMiB)
 	}
-	// host access: exactly standard's four reviewed rows; full adds none
+	// host access: standard's four reviewed rows, and the host-metrics reader (#557)
 	var ha []string
 	for _, h := range m.HostAccess {
 		ha = append(ha, h.Service)
 	}
 	sort.Strings(ha)
-	if strings.Join(ha, ",") != "alloy,cadvisor,socket-read,socket-write" {
+	if strings.Join(ha, ",") != "alloy,cadvisor,node-host,socket-read,socket-write" {
 		t.Errorf("host access: %v", ha)
 	}
 	// published: the portal first, then the three module ports at their defaults
@@ -93,7 +93,7 @@ func TestFullStack(t *testing.T) {
 	for _, s := range m.Secrets {
 		sec = append(sec, s.Name+":"+s.Kind)
 	}
-	if got := strings.Join(sec, ","); got != "DEV_LOGIN_PASSWORD:password,GRAFANA_PASSWORD:password,HEADLAMP_OAUTH2_CLIENT_SECRET:hex32,HEADLAMP_OAUTH2_COOKIE_SECRET:cookie,"+
+	if got := strings.Join(sec, ","); got != "DEV_LOGIN_PASSWORD:password,GF_SMTP_PASSWORD:credential,GRAFANA_PASSWORD:password,HEADLAMP_OAUTH2_CLIENT_SECRET:hex32,HEADLAMP_OAUTH2_COOKIE_SECRET:cookie,"+
 		"KEYCLOAK_DB_PASSWORD:password,KEYCLOAK_OAUTH2_CLIENT_SECRET:hex32,OAUTH2_COOKIE_SECRET:cookie,POSTGRES_PASSWORD:password" {
 		t.Errorf("secrets: %s", got)
 	}
@@ -112,7 +112,9 @@ func TestFullStack(t *testing.T) {
 	for _, i := range m.Inputs {
 		in = append(in, i.Name+":"+i.Flag+":"+map[bool]string{true: "required", false: "optional"}[i.Required])
 	}
-	if got := strings.Join(in, ","); got != "BOX_IP:box-ip:required,DEV_LOGIN_USER:login-email:required,KUBE_CONTEXT:kube-context:optional,NOTES_DIR:notes-dir:optional" {
+	if got := strings.Join(in, ","); got != "ALERT_EMAIL_TO:alert-email:optional,BOX_IP:box-ip:required,DEV_LOGIN_USER:login-email:required,GF_SMTP_ENABLED:smtp-enabled:optional,GF_SMTP_FROM_ADDRESS:smtp-from:optional,"+
+		"GF_SMTP_FROM_NAME:smtp-from-name:optional,GF_SMTP_HOST:smtp-host:optional,GF_SMTP_STARTTLS_POLICY:smtp-starttls:optional,GF_SMTP_USER:smtp-user:optional,"+
+		"GRAFANA_ADMIN_EMAIL:grafana-email:optional,GRAFANA_USER:grafana-user:optional,KUBE_CONTEXT:kube-context:optional,NOTES_DIR:notes-dir:optional" {
 		t.Errorf("inputs: %s", got)
 	}
 	if strings.Contains(string(set.Compose), "100.") || strings.Contains(string(set.Compose), "thales-scc") {

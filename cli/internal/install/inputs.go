@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/BothyBox/bothy/cli/internal/stackgen"
 )
@@ -96,6 +98,35 @@ func CheckInput(kind, v string) error {
 		}
 		if fi, err := os.Stat(v); err != nil || !fi.IsDir() {
 			return fmt.Errorf("is not an existing directory")
+		}
+	case "bool":
+		if v != "true" && v != "false" {
+			return fmt.Errorf("is not true or false")
+		}
+	case "hostport":
+		host, port, err := net.SplitHostPort(v)
+		n, perr := strconv.Atoi(port)
+		if err != nil || perr != nil || n < 1 || n > 65535 || (net.ParseIP(host) == nil && !hostNameRe.MatchString(host)) {
+			return fmt.Errorf("is not host:port")
+		}
+	case "text":
+		if len(v) > 200 || strings.ContainsFunc(v, func(r rune) bool { return r == '\'' || unicode.IsControl(r) }) {
+			return fmt.Errorf("is not one line of at most 200 characters without a single quote")
+		}
+	case "emails":
+		parts := strings.FieldsFunc(v, func(r rune) bool { return r == ';' || r == ',' })
+		for _, a := range parts {
+			if !emailRe.MatchString(strings.TrimSpace(a)) {
+				parts = nil
+				break
+			}
+		}
+		if len(parts) == 0 {
+			return fmt.Errorf("is not a list of e-mail addresses separated by ';' or ','")
+		}
+	case "starttls":
+		if v != "OpportunisticStartTLS" && v != "MandatoryStartTLS" && v != "NoStartTLS" {
+			return fmt.Errorf("is not OpportunisticStartTLS, MandatoryStartTLS or NoStartTLS")
 		}
 	case "namespaces":
 		return checkNamespaces(v)

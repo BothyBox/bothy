@@ -21,6 +21,23 @@ func TestApplyArgsForwardsPolicyNeverDiscovery(t *testing.T) {
 	}
 }
 
+// A changed input goes to the binary that applies the update, and a bool input
+// takes "true" as its value.
+func TestApplyArgsForwardsInputs(t *testing.T) {
+	_, flags, err := splitArgs([]string{"--smtp-host", "mail.example.org:587", "--smtp-enabled", "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "update --this-release --smtp-enabled=true --smtp-host=mail.example.org:587"
+	if got := strings.Join(applyArgs(flags), " "); got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+	o, err := installOptions(flags, IO{Getenv: func(string) string { return "/srv/u" }})
+	if err != nil || o.Inputs["GF_SMTP_ENABLED"] != "true" || o.TextfileDir != "/srv/u/bothy/textfile" {
+		t.Errorf("%v %v %q", err, o.Inputs, o.TextfileDir)
+	}
+}
+
 // --json changes nothing for an update that is not `--check`: it still runs the
 // old path, which stops at the missing receipt before any network call.
 func TestUpdateJSONWithoutCheckIsTheOldPath(t *testing.T) {

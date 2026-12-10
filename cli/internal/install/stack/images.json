@@ -90,6 +90,12 @@
           "own": false
         },
         {
+          "service": "node-host",
+          "module": "host-metrics",
+          "image_key": "node-exporter",
+          "own": false
+        },
+        {
           "service": "oauth2-proxy",
           "module": "sso",
           "image_key": "oauth2-proxy",
@@ -210,6 +216,12 @@
         {
           "service": "node-exporter",
           "module": "node-metrics",
+          "image_key": "node-exporter",
+          "own": false
+        },
+        {
+          "service": "node-host",
+          "module": "host-metrics",
           "image_key": "node-exporter",
           "own": false
         },
@@ -349,6 +361,12 @@
         {
           "service": "node-exporter",
           "module": "node-metrics",
+          "image_key": "node-exporter",
+          "own": false
+        },
+        {
+          "service": "node-host",
+          "module": "host-metrics",
           "image_key": "node-exporter",
           "own": false
         },
@@ -500,6 +518,12 @@
           "service": "keycloak-init",
           "module": "sso",
           "image_key": "keycloak",
+          "own": false
+        },
+        {
+          "service": "node-host",
+          "module": "host-metrics",
+          "image_key": "node-exporter",
           "own": false
         },
         {

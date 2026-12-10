@@ -26,7 +26,13 @@ scrape_configs:
       - targets: ["cadvisor:8080"]
   - job_name: node-exporter
     static_configs:
-      - targets: ["node-exporter:9100"]
+      # the node-metrics service, or the host-metrics module's node-host (which
+      # sees the machine's disks). One instance label either way, so the series
+      # stay continuous across the switch and match a checkout box's.
+      - targets: ["%{NODE_TARGET}"]
+    relabel_configs:
+      - target_label: instance
+        replacement: node-exporter:9100
 
 scrape_config_files:
   - /etc/prometheus/scrape.d/*.yml
