@@ -728,6 +728,40 @@ checkout exactly, Settings > Users included. The final migrate passes. The runbo
 dry run had one wrong line (#602), not a behaviour change. The VM was destroyed afterwards. The guest scripts are in
 `~/lab/build-final/scripts`, outside the repo.
 
+## Cutover rehearsal with v0.5.0, #541 (2026-12-10)
+
+The published v0.5.0, run from `docs/kb/runbook-cutover.md`, on a fresh `lab-full` guest (4 vCPU, 8 GiB)
+shaped like the live box: `main` as the checkout, the live `.env` key set with generated values, the cluster
+overlay with minikube `thales-scc`, Headlamp, the system and user units (`wsl-fix-mtu.service` included),
+worktrees of the checkout, a backup mirror, a notes repo, a host process log, and Grafana mail pointed at a
+fake SMTP sink inside the guest. No real mail was sent and nothing came from the live box.
+
+**Order used:** preflight, install the binary (`scripts/install.sh`, checksum, attestation through the lab's
+`gh` shim), move the checkout to `~/projects/BothyBox/bothy` leaving `~/stacks` as a symlink, dry run, 4.1,
+migrate, 4.3, section 5, `--back`, verify, migrate again, verify.
+
+| Step | Result | Detail |
+|---|---|---|
+| dry run before the move | as the live box | the same 3 refusals; `stacks` listed read-only |
+| move, stack running | **PASS** | 22 containers up and healthy, portal the same 5193 bytes, a restarted container healthy, worktrees and `just` work through the symlink |
+| dry run after the move | **PASS** | `stacks` editable |
+| migrate | **PASS** | 135 s; portal 24 s, Grafana 37 s, Keycloak 65 s; 11 secrets equal by sha256 |
+| layout, containers, ports, databases (5.1, 5.3, 5.4, 5.6) | **PASS** | none unhealthy; 8100 answers 404 on `/`; 8428, 3100, 9100, 8082 closed; 5432 on loopback |
+| host layer (5.2) | **PASS, one wart** | exit 0 in the shell migrate ran from; from a shell with another `PATH`, 8 units read `STALE`, exit 1 |
+| sign-in, writes, admin pages (5.5, 5.7, 5.8, 5.6a) | **PASS** | note write: anonymous 401, viewer 403, editor 200; ConfigMap key changed and restored; viewer 403 on the admin APIs |
+| pod logs, metrics, Headlamp, updates, backup (5.9-5.14) | **PASS** | OCI "Save & test" not testable (fake node) |
+| folders | **PASS** | `home:ro projects:ro stacks:rw notes:rw`, the same as the checkout; `.env` of the checkout 403 through `stacks`, `projects` and `home`; a config form wrote `edge/compose.yml` and restored it |
+| alert e-mail | **PASS** | `[FIRING:1] Instance down` reached the sink, with SMTP AUTH using the imported password |
+| portal Overview, discovery, vitals, edge metrics, host logs, traefik | **PASS** | screenshot; `up{job="traefik"}` 1; `job="host-processes"` lines; traefik healthy, 256 MiB, 0 restarts |
+| `--back` | **PASS** | 78 s; 19 containers running and healthy, the same portal bytes, realm restored; portal 33 s, Grafana 31 s, Keycloak 68 s; `just doctor` no faults |
+| checkout verified again | **PASS** | sign-in, data, folders, admin pages, pod logs |
+| migrate again | **PASS** | 186 s; portal 30 s, Grafana 46 s, Keycloak 85 s; the section 5 checks repeated by script passed |
+
+**Found, and written into the runbook:**
+- migrate's printed root commands include `bothy-wsl-fix-mtu.service`, and `--back` prints no line to swap the root units back; section 4.3 and 6 now list both.
+- The live `traefik` was unhealthy under its old 128m limit. `--back` and the failed-migrate restore require healthy containers: preflight 1.11.
+- `bothy host status` compares units against the current shell's `PATH` (5.2).
+
 ## Follow-up spikes these results raise (2026-11-16; S5d, S6b and S16 have since been run, see above)
 
 | ID | Question | Why |
