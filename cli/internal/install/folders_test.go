@@ -137,3 +137,41 @@ func TestMigrateSeedsTheCheckoutsRoots(t *testing.T) {
 		}
 	}
 }
+
+// The cutover moves the checkout to ~/projects/<org>/<repo> and leaves ~/stacks
+// as a symlink: containers started before still carry the old path in their
+// compose labels, and unit files name it.
+func TestMigrateFindsACheckoutBehindASymlink(t *testing.T) {
+	for _, from := range []string{"the link", "the folder"} {
+		b := newMigBox(t)
+		moved := filepath.Join(b.home, "projects", "BothyBox", "bothy")
+		if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(b.from, moved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(moved, b.from); err != nil {
+			t.Fatal(err)
+		}
+		given := b.from
+		if from == "the folder" {
+			given = moved
+		}
+		out, err := b.migrate(func(mo *MigrateOptions) { mo.DryRun, mo.From = true, given })
+		if err != nil {
+			t.Fatalf("--from %s: %v\n%s", from, err, out)
+		}
+		for _, want := range []string{"projects/BothyBox/bothy, editable", "stacks-backup.timer", "bothy-collector.timer"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("--from %s: the dry run does not say %q\n%s", from, want, out)
+			}
+		}
+		if out, err := b.migrate(func(mo *MigrateOptions) { mo.From = given }); err != nil {
+			t.Fatalf("--from %s: %v\n%s", from, err, out)
+		}
+		if out, err := b.migrate(func(mo *MigrateOptions) { mo.Back, mo.From = true, given }); err != nil {
+			t.Fatalf("--back --from %s: %v\n%s", from, err, out)
+		}
+	}
+}
