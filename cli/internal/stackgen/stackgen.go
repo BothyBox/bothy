@@ -812,6 +812,22 @@ func GenSet(fsys fs.FS, ms *Modes, mode string, names []string) (*SetOut, error)
 		for _, k := range []string{"build", "container_name", "pull_policy", "ports", "networks", "volumes"} {
 			delete(def, k)
 		}
+		// `dev.portal.project` names one repo compose project in the portal. An
+		// installed stack is one project, so any one of them would name all of
+		// it (the whole box showed as "Monitoring · Grafana", #616).
+		if _, ok := def["labels"]; ok {
+			var kept []any
+			for _, l := range labelList(def["labels"]) {
+				if labelKey(l) != "dev.portal.project" {
+					kept = append(kept, l)
+				}
+			}
+			if len(kept) > 0 {
+				def["labels"] = kept
+			} else {
+				delete(def, "labels")
+			}
+		}
 		job := fmt.Sprint(def["restart"]) == "no"
 		def["image"] = "${" + ivar + ":?not set: run bothy install}"
 		def["pull_policy"] = "never" // the installer pulls by digest first; compose never decides what to fetch

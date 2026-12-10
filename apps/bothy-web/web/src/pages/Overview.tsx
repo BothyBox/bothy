@@ -602,18 +602,35 @@ export function Overview() {
     id: name, name, url: `http://${location.hostname}:${port}`,
   }));
 
+  // Signed out on a box that puts discovery behind the login (#616): nothing
+  // below could be read, so say that and offer the way in. Every panel under it
+  // would otherwise explain its own 401 as something broken.
+  if (data.signedOut && data.nodes.length === 0) {
+    return (
+      <div className="overview">
+        <div className="state err ov-offline">
+          <h4>Sign in to see this box</h4>
+          <p>What is running, its ports and its health are shown to signed-in viewers.</p>
+          <div className="state-acts ov-offline-acts">
+            <a className={buttonClass({ variant: 'primary' })} href={signInHref()}>Sign in</a>
+            <Button variant="ghost" onClick={refresh}>Try again</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="overview">
       {bothDown && (
         <div className="state err ov-offline">
-          <h4>{data.signedOut ? 'Sign in to see this box' : "Can't reach the APIs"}</h4>
-          <p>Showing known service names only - live status, ports and projects {data.signedOut ? 'are shown to signed-in viewers' : 'are unavailable'}. The links below still work if the services do.</p>
+          <h4>Can't reach the APIs</h4>
+          <p>Showing known service names only - live status, ports and projects are unavailable. The links below still work if the services do.</p>
           {/* SH-3: a way to ask again. The poll backs off and retries by
               itself, but a reader looking at a page that says "can't reach"
               has no way to find out whether that is still true, and reloading
               the tab is the thing this button exists to make unnecessary. */}
           <div className="state-acts ov-offline-acts">
-            {data.signedOut && <a className={buttonClass({ variant: 'primary' })} href={signInHref()}>Sign in</a>}
             <Button variant="ghost" onClick={refresh}>Try again</Button>
           </div>
           <div className="ov-quick">

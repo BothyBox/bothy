@@ -64,8 +64,6 @@ services:
         - --entrypoints.metrics.address=127.0.0.1:8899
       timeout: 3s
     image: '${BOTHY_IMAGE_TRAEFIK:?not set: run bothy install}'
-    labels:
-      - dev.portal.project=Edge · Traefik
     networks:
       - bothy-devnet
     ports:

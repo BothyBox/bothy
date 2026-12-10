@@ -184,6 +184,9 @@ func TestEdgeMetricsAndHostLogs(t *testing.T) {
 			t.Fatal(err)
 		}
 		c := string(set.Compose)
+		if strings.Contains(c, "dev.portal.project") {
+			t.Errorf("%s: a repo project's name would name the whole installed project", mode)
+		}
 		metrics := containsStr(def, "metrics")
 		if got := strings.Contains(c, "- --entrypoints.metrics.address=:8899\n"); got != metrics {
 			t.Errorf("%s: the edge's metrics entrypoint open = %v, want %v", mode, got, metrics)

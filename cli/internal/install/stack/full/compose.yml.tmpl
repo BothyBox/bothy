@@ -375,8 +375,6 @@ services:
         - 'R=$$(exec 3<>/dev/tcp/127.0.0.1/9000 && printf ''GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n'' >&3 && cat <&3) || exit 1; case "$$R" in *DOWN*) exit 1;; *''"status": "UP"''*) exit 0;; *) exit 1;; esac'
       timeout: 5s
     image: '${BOTHY_IMAGE_KEYCLOAK:?not set: run bothy install}'
-    labels:
-      - dev.portal.project=Identity · Keycloak
     networks:
       - devnet
       - bothy-kcadminnet
@@ -758,8 +756,6 @@ services:
         - pg_isready -U ${POSTGRES_USER:-dev}
       timeout: 5s
     image: '${BOTHY_IMAGE_POSTGRES:?not set: run bothy install}'
-    labels:
-      - dev.portal.project=Database · Postgres
     networks:
       - devnet
     ports:
@@ -974,8 +970,6 @@ services:
         - --entrypoints.metrics.address=:8899
       timeout: 3s
     image: '${BOTHY_IMAGE_TRAEFIK:?not set: run bothy install}'
-    labels:
-      - dev.portal.project=Edge · Traefik
     networks:
       - devnet
       - bothy-socketnet
@@ -1015,8 +1009,6 @@ services:
         - http://127.0.0.1:8428/health
       timeout: 5s
     image: '${BOTHY_IMAGE_VICTORIA_METRICS:?not set: run bothy install}'
-    labels:
-      - dev.portal.project=Monitoring · Grafana
     networks:
       - devnet
     pull_policy: never
