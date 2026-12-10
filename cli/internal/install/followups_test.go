@@ -184,7 +184,7 @@ func TestRAMRefusalNamesTheMachine(t *testing.T) {
 	if err == nil {
 		t.Fatalf("full on 6 GiB was not refused:\n%s", out)
 	}
-	for _, want := range []string{"5372 MiB available, 6144 MiB needed", "Mode full needs a machine with 8 GB of memory"} {
+	for _, want := range []string{"5372 MiB available, 6176 MiB needed", "Mode full needs a machine with 8 GB of memory"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("refusal lacks %q:\n%s", want, out)
 		}

@@ -177,6 +177,7 @@ func TestStandardStack(t *testing.T) {
 			case strings.HasPrefix(src, "./"+name+"/"), strings.HasPrefix(src, "monitoring_"):
 			case granted[name+" "+src]:
 			case name == "bothy-settings" && v == "${BOTHY_CONFIG_DIR}/secrets:/key:ro":
+			case name == "alloy" && v == "${HOST_LOGS_DIR:-./alloy/host-logs}:/host-logs:ro": // --host-logs-dir, read-only
 			case name == "bothy-files" && v == "${NOTES_DIR:-./bothy-files/notes}:/repos/notes:ro": // --notes-dir, read-only
 			default:
 				t.Errorf("%s mounts %q", name, v)

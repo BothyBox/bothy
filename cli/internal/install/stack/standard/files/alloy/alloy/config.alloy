@@ -1,11 +1,10 @@
 // Every container's logs -> Loki, on an INSTALLED box (the `logs` module in
 // stack/modes.yml; copied to <root>/stack/alloy/alloy/config.alloy).
 //
-// monitoring/alloy/config.alloy with the two dev-box-only parts left out:
-//   - the host-process files under ~/.local/state/devbox-logs (an installed box
-//     has no such directory; the module mounts nothing from $HOME), and
-//   - promtail's legacy positions (an installed box never ran promtail).
-// The docker half and the LABEL SET are the same (container, stack, stream), so
+// monitoring/alloy/config.alloy with the dev-box-only part left out:
+// promtail's legacy positions (an installed box never ran promtail).
+// The LABEL SETS are the same (container, stack, stream; for host processes
+// job, host_service, filename), so
 // the portal's log panels query an installed box exactly as they query this one.
 //
 // DOCKER ACCESS: /var/run/docker.sock, read-only, declared as the `alloy` row of
@@ -51,6 +50,41 @@ loki.source.docker "containers" {
 	relabel_rules    = discovery.relabel.containers.rules
 	refresh_interval = "5s"
 	forward_to       = [loki.write.default.receiver]
+}
+
+// ── host processes ──────────────────────────────────────────────────────────
+// What docker discovery cannot see: a project run from a terminal that writes
+// *.log files into the folder --host-logs-dir names (`bothy migrate` names the
+// checkout's ~/.local/state/devbox-logs). Without one the mounted folder is
+// empty and this ships nothing. The component names and the paths are the dev
+// box's, so the positions in an adopted alloy_data volume carry over and the
+// files are not sent again.
+loki.source.file "host_processes" {
+	targets = [{
+		__address__ = "localhost",
+		__path__    = "/host-logs/*.log",
+		job         = "host-processes",
+	}]
+	forward_to = [loki.process.host_processes.receiver]
+
+	file_match {
+		enabled = true
+	}
+}
+
+loki.process "host_processes" {
+	forward_to = [loki.write.default.receiver]
+
+	stage.regex {
+		expression = "/host-logs/(?P<host_service>[^/]+)\\.log$"
+		source     = "filename"
+	}
+
+	stage.labels {
+		values = {
+			host_service = null,
+		}
+	}
 }
 
 loki.write "default" {

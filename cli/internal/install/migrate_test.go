@@ -104,6 +104,7 @@ func newMigBox(t *testing.T) *migBox {
 	writeFile(t, filepath.Join(sr, "bothy", "settings", "run", "sock"), "", 0o600)
 	writeFile(t, filepath.Join(sr, "bothy", "tokens", "tokens.json"), `{"tokens":[]}`, 0o600)
 	writeFile(t, filepath.Join(b.home, ".config", "bothy", "key", "master.key"), string(EncodeMasterKey(bytes.Repeat([]byte{7}, 32))), 0o600)
+	writeFile(t, filepath.Join(b.home, ".local", "state", "devbox-logs", "dev.log"), "a line\n", 0o644)
 	writeFile(t, filepath.Join(b.home, "claude-notes", "a-note.md"), "# a note\n", 0o644)
 	writeFile(t, filepath.Join(b.home, "claude-notes", ".git", "HEAD"), "x\n", 0o644)
 	b.freshBackup()
@@ -398,6 +399,7 @@ func TestMigrateDryRunChangesNothing(t *testing.T) {
 		"copy       master key",
 		"bind       notes                    " + filepath.Join(b.home, "claude-notes") + " -> /repos/notes in bothy-files, writable by editors (NOTES_DIR", // full has files-write (#580)
 		"NOTES_DIR      from the checkout's NOTES_ROOT",
+		"bind       host logs                " + filepath.Join(b.home, ".local", "state", "devbox-logs") + " -> /host-logs in alloy, read-only (HOST_LOGS_DIR; 1 file(s)",
 		"copy       BOTHY_OPS_SECRETS", // the cluster tier's token, carried
 		"not moved  BOTHY_FILES_AUDIT",
 		"not known to this binary",
@@ -484,7 +486,7 @@ func TestMigrateAdoptsVerifiesAndRecords(t *testing.T) {
 	}
 	// the notes are bound, never copied: the installed .env names the original folder
 	notes := filepath.Join(b.home, "claude-notes")
-	if env, _ := os.ReadFile(filepath.Join(stack, ".env")); !strings.Contains(string(env), "NOTES_DIR="+notes+"\n") {
+	if env, _ := os.ReadFile(filepath.Join(stack, ".env")); !strings.Contains(string(env), "NOTES_DIR="+notes+"\n") || !strings.Contains(string(env), "HOST_LOGS_DIR="+filepath.Join(b.home, ".local", "state", "devbox-logs")+"\n") {
 		t.Errorf("the installed .env does not bind the notes folder:\n%s", env)
 	}
 	// #582: the editable ConfigMap reaches bothy-ops through the installed .env
@@ -1092,7 +1094,7 @@ func TestMigrateDryRunNamesWhatIsLost(t *testing.T) {
 		"alert rules        carried: the release's files",
 		"alert e-mail       carried: ALERT_EMAIL_TO, GF_SMTP_ENABLED, GF_SMTP_FROM_NAME, GF_SMTP_HOST; GF_SMTP_PASSWORD imported as a secret",
 		"disk/update data   carried (host-metrics)",
-		"Traefik dashboard  NOT carried",
+		"Traefik dashboard  carried",
 		".env BOTHY_BACKUP_MIRROR: the backups' second copy",
 		"keycloak-init reads it from the adopted realm",
 	} {

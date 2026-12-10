@@ -281,6 +281,15 @@ The socket is mounted `:ro`. That is the second lock, not the first: the proxy
 is the real boundary, but a writable socket would leave `POST: 0` as the *only*
 thing standing between the tailnet and root.
 
+**An installed box (`full`)** keeps the read proxy `bothy-ops` uses away from
+the edge, so the portal has a second one, `socket-portal` (module `portal-api`,
+#616): the same image and grants, one network that holds the edge and nothing
+else, and the same two exact paths plus the four Traefik API reads, GET only and
+behind `sso-viewer`. It is the one service holding the host that may be routed
+(`edge_read` in `stack/modes.yml`), and the generator refuses it, or a route to
+`api@internal`, that could write, share a network, skip the login or ask for any
+other path. A set with no login has no discovery.
+
 Because the proxy is not on `devnet`, Traefik's Docker provider cannot see it -
 which is exactly why its service is declared in the file provider
 (`edge/dynamic/bothy-api.yml`, `http://bothy-socket-read:2375`) rather than by

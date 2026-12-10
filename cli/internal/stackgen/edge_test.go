@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -136,9 +137,14 @@ func checkInstalledCompose(t *testing.T, p, s string, metaJSON []byte) {
 	if strings.Count(s, "ports:") != len(pubSvc) || strings.Count(s, "${BOTHY_HTTP_PORT:-80}:80") != 1 || meta.Publish[0].Env != "BOTHY_HTTP_PORT" {
 		t.Errorf("%s publishes something other than its publish rows:\n%s", p, s)
 	}
-	// the internal entrypoint is loopback inside the container
-	if !strings.Contains(es, "--entrypoints.metrics.address=127.0.0.1:8899") || strings.Contains(es, "address=:8899") {
-		t.Errorf("%s: metrics entrypoint is not loopback", p)
+	// the internal entrypoint is loopback inside the container, except where
+	// the metrics module scrapes it over the stack's network (#617)
+	want := "--entrypoints.metrics.address=127.0.0.1:8899"
+	if slices.ContainsFunc(meta.Modules, func(m ModuleMeta) bool { return m.Name == "metrics" }) {
+		want = "--entrypoints.metrics.address=:8899"
+	}
+	if !strings.Contains(es, `"`+want+`"`) {
+		t.Errorf("%s: want %s in the edge", p, want)
 	}
 }
 

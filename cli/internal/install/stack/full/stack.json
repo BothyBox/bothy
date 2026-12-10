@@ -254,9 +254,13 @@
       ],
       "mkdirs": [
         "alloy/alloy",
+        "alloy/host-logs",
         "loki/config"
       ],
-      "login_gated": true
+      "login_gated": true,
+      "inputs": [
+        "HOST_LOGS_DIR"
+      ]
     },
     {
       "name": "metrics",
@@ -272,12 +276,17 @@
         "cadvisor"
       ],
       "files": [
-        "victoriametrics/config/prometheus.yml"
+        "victoriametrics/config/prometheus.yml",
+        "victoriametrics/config/scrape.d/traefik.yml"
       ],
       "mkdirs": [
-        "victoriametrics/config"
+        "victoriametrics/config",
+        "victoriametrics/config/scrape.d"
       ],
-      "login_gated": true
+      "login_gated": true,
+      "overlays": [
+        "traefik"
+      ]
     },
     {
       "name": "node-metrics",
@@ -316,6 +325,25 @@
         "bothy-ops/state/tokens",
         "bothy-ops/state/updates",
         "bothy-ops/state/updates/spool",
+        "traefik/dynamic"
+      ]
+    },
+    {
+      "name": "portal-api",
+      "description": "What the portal's Overview and Control discover from - the container list and sizes through a read-only socket proxy of their own, and the edge's routes (/-/api/docker/*, /-/api/traefik/*), for signed-in viewers.",
+      "mem_mib": 32,
+      "requires": [
+        "edge",
+        "login"
+      ],
+      "provides": [],
+      "services": [
+        "socket-portal"
+      ],
+      "files": [
+        "traefik/dynamic/portal-api.yml"
+      ],
+      "mkdirs": [
         "traefik/dynamic"
       ]
     },
@@ -631,6 +659,14 @@
       "mem_mib": 128
     },
     {
+      "name": "socket-portal",
+      "module": "portal-api",
+      "image_key": "docker-socket-proxy",
+      "image_var": "BOTHY_IMAGE_DOCKER_SOCKET_PROXY",
+      "own": false,
+      "mem_mib": 32
+    },
+    {
       "name": "socket-read",
       "module": "socket-proxy",
       "image_key": "docker-socket-proxy",
@@ -704,6 +740,7 @@
   ],
   "mkdirs": [
     "alloy/alloy",
+    "alloy/host-logs",
     "bothy-files/audit",
     "bothy-files/base",
     "bothy-files/config-trash",
@@ -760,9 +797,11 @@
     "traefik/dynamic/bothy-ops.yml",
     "traefik/dynamic/bothy-settings.yml",
     "traefik/dynamic/bothy-updates.yml",
+    "traefik/dynamic/portal-api.yml",
     "traefik/dynamic/routes.yml",
     "victoriametrics/config/prometheus.yml",
-    "victoriametrics/config/scrape.d/postgres.yml"
+    "victoriametrics/config/scrape.d/postgres.yml",
+    "victoriametrics/config/scrape.d/traefik.yml"
   ],
   "networks": [
     "bothy-controlsocknet",
@@ -771,7 +810,8 @@
     "bothy-headlampnet",
     "bothy-kcadminnet",
     "bothy-opsnet",
-    "bothy-settingsnet"
+    "bothy-settingsnet",
+    "bothy-socketnet"
   ],
   "verify": {
     "version_path": "/version.json",
@@ -807,6 +847,16 @@
       {
         "path": "/-/api/node/metrics",
         "contains": "node_memory_MemAvailable_bytes"
+      },
+      {
+        "path": "/-/api/docker/containers/json",
+        "contains": "Id",
+        "behind_login": true
+      },
+      {
+        "path": "/-/api/traefik/version",
+        "contains": "Version",
+        "behind_login": true
       },
       {
         "path": "/-/api/admin/users",
@@ -913,6 +963,15 @@
       ],
       "privileged": true,
       "reason": "cAdvisor reads every container's CPU, memory and network from the cgroup tree and the Docker daemon (/var/run holds docker.sock). It publishes no port and has no edge route; only VictoriaMetrics scrapes it."
+    },
+    {
+      "module": "portal-api",
+      "service": "socket-portal",
+      "binds": [
+        "/var/run/docker.sock"
+      ],
+      "edge_read": true,
+      "reason": "The portal's read proxy - containers and /system/df only, POST=0. Its only peer is the edge, which routes exactly those two reads, as GET, to signed-in viewers."
     },
     {
       "module": "socket-proxy",
@@ -1058,6 +1117,12 @@
       "flag": "grafana-user",
       "kind": "text",
       "description": "Grafana's admin login (a new database only; default admin)."
+    },
+    {
+      "name": "HOST_LOGS_DIR",
+      "flag": "host-logs-dir",
+      "kind": "directory",
+      "description": "an existing folder of *.log files written by processes outside containers, shipped to Loki as job=host-processes, read-only (bothy migrate passes the checkout's ~/.local/state/devbox-logs)."
     },
     {
       "name": "KUBE_CONTEXT",

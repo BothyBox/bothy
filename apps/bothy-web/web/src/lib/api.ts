@@ -69,6 +69,9 @@ export interface PortalData {
   errors: LoadError[];
   at: number;
   fails: number;
+  /** The last poll was refused for want of a session (401): an installed box
+   *  puts discovery behind the viewer login (#616). */
+  signedOut: boolean;
   // `history` is GONE (2026-08-10). It was a 60-sample ring buffer of "services
   // up", appended once per successful poll and held only in the tab - the
   // portal's only time series before there was a real one. It fed a sparkline
@@ -80,7 +83,7 @@ export interface PortalData {
 
 const EMPTY: PortalData = {
   routers: [], nodes: [], ports: [], configRoots: {}, projects: [],
-  projectsAt: null, errors: [], at: 0, fails: 0,
+  projectsAt: null, errors: [], at: 0, fails: 0, signedOut: false,
 };
 
 class HttpError extends Error {
@@ -159,7 +162,13 @@ export async function loadAll(): Promise<LoadResult> {
     // a supported configuration, and flagging it would put a permanent warning
     // on the page for a feature nobody asked for.
     const P = projects.status === 'fulfilled' ? projects.value : null;
-    if (!R.length && !C.length) throw new Error('both APIs unreachable');
+    if (!R.length && !C.length) {
+      // a 401 is not "unreachable": the page offers the sign-in instead
+      const refused = [routers, containers].find(
+        (p) => p.status === 'rejected' && p.reason instanceof HttpError && p.reason.status === 401);
+      if (refused) throw (refused as PromiseRejectedResult).reason;
+      throw new Error('both APIs unreachable');
+    }
     return {
       routers: R,
       // The placement file rides in projects.json; null when the collector has
@@ -237,12 +246,14 @@ export function usePortalData(): { data: PortalData; refresh: () => Promise<void
           ...d,
           at: Date.now(),
           fails: 0,
+          signedOut: false,
         }));
-      } catch {
+      } catch (e) {
         if (cancelled) return;
         failsRef.current += 1;
         // Keep the last good data - only bump the failure counter.
-        setData((prev) => ({ ...prev, fails: failsRef.current }));
+        const signedOut = e instanceof HttpError && e.status === 401;
+        setData((prev) => ({ ...prev, fails: failsRef.current, signedOut }));
       } finally {
         if (!cancelled) schedule();
       }

@@ -120,6 +120,12 @@
           "own": false
         },
         {
+          "service": "socket-portal",
+          "module": "portal-api",
+          "image_key": "docker-socket-proxy",
+          "own": false
+        },
+        {
           "service": "socket-read",
           "module": "socket-proxy",
           "image_key": "docker-socket-proxy",
@@ -247,6 +253,12 @@
           "service": "postgres-exporter",
           "module": "postgres",
           "image_key": "postgres-exporter",
+          "own": false
+        },
+        {
+          "service": "socket-portal",
+          "module": "portal-api",
+          "image_key": "docker-socket-proxy",
           "own": false
         },
         {
@@ -392,6 +404,12 @@
           "service": "postgres-exporter",
           "module": "postgres",
           "image_key": "postgres-exporter",
+          "own": false
+        },
+        {
+          "service": "socket-portal",
+          "module": "portal-api",
+          "image_key": "docker-socket-proxy",
           "own": false
         },
         {
@@ -548,6 +566,12 @@
           "service": "postgres-exporter",
           "module": "postgres",
           "image_key": "postgres-exporter",
+          "own": false
+        },
+        {
+          "service": "socket-portal",
+          "module": "portal-api",
+          "image_key": "docker-socket-proxy",
           "own": false
         }
       ]

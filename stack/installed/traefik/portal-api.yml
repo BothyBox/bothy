@@ -1,0 +1,51 @@
+# The portal's discovery reads on an INSTALLED box (the `portal-api` module in
+# stack/modes.yml, #616): what is running (socket-portal, a read-only Docker
+# socket proxy) and what the edge routes (the Traefik API).
+#
+# The dev box's edge/dynamic/bothy-api.yml, its Docker and Traefik halves: the
+# same exact paths and rewrites, plus the viewer login and GET only. A test holds
+# this file to that one, so the two cannot drift apart silently. (The Loki half
+# is the logs module's own routes.)
+#
+# THE RULES BELOW ARE THE BOUNDARY. Exact Path(), never PathPrefix:
+#   - the proxy would also answer /containers/<id>/json, with every container's
+#     environment in it;
+#   - the Traefik API would also answer /api/rawdata, with every middleware's
+#     values in it. The API stays on and the dashboard off (--api=true).
+# The generator refuses a route to either backend that can reach anything else.
+#
+# WARNING - the edge renders this directory as a Go template. A doubled brace
+# anywhere, INCLUDING INSIDE A COMMENT, voids the whole file.
+
+http:
+  routers:
+    bothy-api-docker:
+      rule: "Path(`/-/api/docker/containers/json`) && Method(`GET`) || Path(`/-/api/docker/system/df`) && Method(`GET`)"
+      entryPoints: [web]
+      priority: 110
+      service: bothy-socket-portal
+      middlewares: [bothy-api-docker-rewrite, sso-viewer, sso-errors]
+
+    bothy-api-traefik:
+      rule: "Path(`/-/api/traefik/http/routers`) && Method(`GET`) || Path(`/-/api/traefik/http/services`) && Method(`GET`) || Path(`/-/api/traefik/overview`) && Method(`GET`) || Path(`/-/api/traefik/version`) && Method(`GET`)"
+      entryPoints: [web]
+      priority: 110
+      service: api@internal
+      middlewares: [bothy-api-traefik-rewrite, sso-viewer, sso-errors]
+
+  middlewares:
+    bothy-api-docker-rewrite:
+      replacePathRegex:
+        regex: "^/-/api/docker/(.*)"
+        replacement: "/$1"
+
+    bothy-api-traefik-rewrite:
+      replacePathRegex:
+        regex: "^/-/api/traefik/(.*)"
+        replacement: "/api/$1"
+
+  services:
+    bothy-socket-portal:
+      loadBalancer:
+        servers:
+          - url: "http://socket-portal:2375"

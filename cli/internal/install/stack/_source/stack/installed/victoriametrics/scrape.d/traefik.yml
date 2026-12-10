@@ -1,0 +1,8 @@
+# The edge's own metrics (requests, latencies, errors per router and service),
+# scraped when the `metrics` module is installed (#617). The job of the dev box's
+# monitoring/prometheus.yml: the "Traefik - edge" dashboard and the instance_down
+# alert read it. The edge serves them on an entrypoint of its own that publishes
+# no port and has no route; the `metrics` module opens it to the stack's networks.
+- job_name: traefik
+  static_configs:
+    - targets: ["traefik:8899"]

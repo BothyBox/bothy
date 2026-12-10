@@ -174,6 +174,13 @@ func (b *fbox) adminGated() bool {
 	return err == nil && strings.Contains(string(raw), "Path(`/-/api/admin/users`) && Method(`GET`)") && strings.Contains(string(raw), "admin-deidentify, sso-operator, sso-errors]")
 }
 
+// portalGated: the edge on disk routes the portal's discovery reads behind the
+// viewer gate (#616).
+func (b *fbox) portalGated() bool {
+	raw, err := os.ReadFile(filepath.Join(b.o.stackDir(), "traefik", "dynamic", "portal-api.yml"))
+	return err == nil && strings.Contains(string(raw), "bothy-api-docker-rewrite, sso-viewer, sso-errors]")
+}
+
 func newFbox(t *testing.T, mode string) *fbox {
 	t.Helper()
 	mp, cp := fullRelease(t, "2026.11.0")
@@ -192,6 +199,8 @@ func newFbox(t *testing.T, mode string) *fbox {
 		case strings.Contains(u, "/-/api/files/write") && b.filesWriteGated():
 			return 401, []byte("sign in"), nil
 		case strings.Contains(u, "/-/api/files/sources/status") && b.foldersGated():
+			return 401, []byte("sign in"), nil
+		case (strings.Contains(u, "/-/api/docker/") || strings.Contains(u, "/-/api/traefik/")) && b.portalGated():
 			return 401, []byte("sign in"), nil
 		case strings.Contains(u, "/-/api/admin/") && b.adminGated():
 			return 401, []byte("sign in"), nil
@@ -258,7 +267,7 @@ func TestFullInstallNeedsItsInputs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for _, want := range []string{"mode full (Basecamp)", "6144", "docker network create devnet", "a kubeconfig with no cluster",
+	for _, want := range []string{"mode full (Basecamp)", "6176", "docker network create devnet", "a kubeconfig with no cluster",
 		"up/keycloak@", "up/postgres@", "up/grafana@", "up/headlamp@", "up/oauth2-proxy@", "dry run: nothing was changed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("full dry run lacks %q:\n%s", want, out)
