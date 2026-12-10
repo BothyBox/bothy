@@ -291,6 +291,14 @@ from the folder `--notes-dir` names (not the empty `stack/bothy-files/notes`
 placeholder), in every mode, and `restore.sh state` puts them back there. Without a login (`mini`,
 `standard`) the notes are read-only and no write route exists.
 
+In `full`, Files also serves the folders chosen in Settings > Folders
+(see [files](files.md)). Migrate fills that list with the checkout's own roots:
+the home folder read-only (`HOME_ROOT`), the projects folder read-only and
+scanned (`PROJECTS_ROOT`), and the checkout as `stacks`. `stacks` is editable
+only if the checkout lies inside the projects folder, the one folder mounted
+writable; elsewhere the dry run says it will be read-only. Move the checkout
+there and leave a symlink at the old path before migrating.
+
 ```sh
 bothy migrate --from ~/stacks --dry-run   # what would be adopted, copied, stopped; changes nothing
 bothy migrate --from ~/stacks             # backup, stop the checkout, install, verify; restores on failure

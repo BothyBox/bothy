@@ -22,6 +22,8 @@
 #                    reprs, or any file under the state directory.
 #   test_locks       the lock policy: one switch per [config_reasons]/[configmap_reasons]
 #                    category, locked by default, the host-only two never over HTTP.
+#   test_folders     Settings > Folders: the lock, the record rules, versioned and
+#                    audited writes, no generic route, the migrate seed.
 #   test_socket      the host-only unix socket (record s9.3) and hostclient.py: round
 #                    trip, no secret, a foreign peer uid refused, modes, stale socket.
 #   test_env         module env (#318): FIELDS == .env.example, NEVER_HTTP and lock
@@ -96,6 +98,7 @@ want test_hardening  && run_one "hardening: restore dry-decrypt and crash safety
 want test_logging    && run_one "logging: the audit line reaches stdout with no logging configured" test_logging
 want test_server     && run_one "server: no route returns a secret; writes refused by version, registry and CSRF" test_server
 want test_locks      && run_one "locks: one switch per category, locked by default, host-only never over HTTP" test_locks
+want test_folders    && run_one "folders: admin-managed Files sources, locked by default, no generic write, seeded once" test_folders
 want test_socket     && run_one "socket: the host-only read path, its peer uid check, and the stdlib host client" test_socket
 want test_env        && run_one "env: .env keys in the store, gated by NEVER_HTTP and locks, rendered to run/rendered.env" test_env
 

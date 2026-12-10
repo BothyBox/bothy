@@ -74,7 +74,7 @@ function LocksBody() {
         now), and the host re-reads it before it writes anything; a ConfigMap change applies at once.
         {!roleLoading && !isAdmin && ' Your session does not hold admin, so the switches are read-only.'}
       </p>
-      {(Object.keys(SCOPE_TITLE) as LockScope[]).map((scope) => (
+      {(Object.keys(SCOPE_TITLE) as LockScope[]).filter((scope) => shown.some((r) => r.scope === scope)).map((scope) => (
         <section key={scope} aria-label={SCOPE_TITLE[scope]}>
         <h3 className="set-h3">{SCOPE_TITLE[scope]}</h3>
         <div className={`tbl-wrap scroll-shade set-tbl ${loading ? 'is-loading' : ''}`}>

@@ -86,7 +86,7 @@ func CheckInput(kind, v string) error {
 		if !dockerNetRe.MatchString(v) {
 			return fmt.Errorf("is not a Docker network name")
 		}
-	case "directory":
+	case "directory", "base-directory", "edit-directory":
 		// bound into a container (${NAME:-./rel}:/target:ro): absolute and
 		// clean, nothing Compose would read as syntax, and it must exist -
 		// Docker would otherwise create it, as root, empty.
@@ -169,6 +169,9 @@ func resolveInputs(o Options, st *Stack, rec *Receipt) (map[string]string, error
 			v, from = imported[in.Name], o.ImportEnv
 		}
 		if v == "" {
+			v, from = defaultInput(o, in.Kind, out, rec), "the default"
+		}
+		if v == "" {
 			if in.Required {
 				missing = append(missing, fmt.Sprintf("  --%s VALUE   %s", in.Flag, in.Description))
 			}
@@ -177,10 +180,17 @@ func resolveInputs(o Options, st *Stack, rec *Receipt) (map[string]string, error
 		if err := CheckInput(in.Kind, v); err != nil {
 			return nil, &CodedError{ExitUsage, fmt.Sprintf("%s (from %s) %v", in.Name, from, err)}
 		}
-		if in.Kind == "directory" {
-			if err := pathOutsideInstall(v, o.DataDir, o.ConfigDir); err != nil {
-				return nil, &CodedError{ExitUsage, fmt.Sprintf("%s (from %s) %v", in.Name, from, err)}
-			}
+		var err error
+		switch in.Kind {
+		case "directory":
+			err = pathOutsideInstall(v, o.DataDir, o.ConfigDir)
+		case "base-directory":
+			err = pathNotInsideInstall(v, o.DataDir, o.ConfigDir)
+		case "edit-directory":
+			err = checkEditDir(v, baseDirOf(st, out), o.DataDir, o.ConfigDir)
+		}
+		if err != nil {
+			return nil, &CodedError{ExitUsage, fmt.Sprintf("%s (from %s) %v", in.Name, from, err)}
 		}
 		out[in.Name] = v
 	}
@@ -297,4 +307,118 @@ func kubeAction(h Host, o Options, st *Stack) *Action {
 		}
 		return atomicWrite(kc, body, 0o600)
 	}}
+}
+
+// realDir resolves symlinks, so two spellings of a folder compare as one.
+func realDir(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return filepath.Clean(p)
+}
+
+// insidePath: a is b, or below it.
+func insidePath(a, b string) bool {
+	rel, err := filepath.Rel(b, a)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+}
+
+// pathNotInsideInstall is the base folder's rule: unlike another directory input
+// it may HOLD the install (a home does; the reader refuses those folders and the
+// whole of every top-level dot folder), but it may not be, or lie inside, it.
+func pathNotInsideInstall(v string, dirs ...string) error {
+	p := realDir(v)
+	for _, d := range dirs {
+		if d != "" && insidePath(p, realDir(d)) {
+			return fmt.Errorf("is %s or inside it: a folder outside the install is needed", d)
+		}
+	}
+	return nil
+}
+
+// editRel is the edit folder's path from the base, "" unless it is strictly
+// inside it.
+func editRel(edit, base string) string {
+	if edit == "" || base == "" {
+		return ""
+	}
+	rel, err := filepath.Rel(realDir(base), realDir(edit))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+// checkEditDir: the one folder a container may write must be narrower than the
+// base - never the base itself (a home holds .bashrc and .ssh), never anything
+// hidden, never the install.
+func checkEditDir(v, base string, dirs ...string) error {
+	rel := editRel(v, base)
+	if rel == "" {
+		return fmt.Errorf("must be a folder inside --files-dir (%s), not that folder itself", base)
+	}
+	for i, part := range strings.Split(rel, "/") {
+		if strings.HasPrefix(part, ".") || part == "secrets" || (i == 0 && part == "backups") {
+			return fmt.Errorf("is a hidden, credential or backup folder: name an ordinary one")
+		}
+	}
+	return pathOutsideInstall(v, dirs...)
+}
+
+// baseDirOf is the resolved value of the set's base-directory input.
+func baseDirOf(st *Stack, values map[string]string) string {
+	for _, in := range st.Meta.Inputs {
+		if in.Kind == "base-directory" {
+			return values[in.Name]
+		}
+	}
+	return ""
+}
+
+// defaultInput is the two folder inputs' value when nobody gave one: the
+// installing user's home, and its projects/ folder when it has one. The edit
+// folder is defaulted only together with the base, on the first run: a later
+// update never widens what can be written because a folder appeared.
+func defaultInput(o Options, kind string, have map[string]string, rec *Receipt) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	switch kind {
+	case "base-directory":
+		if CheckInput(kind, home) == nil && pathNotInsideInstall(home, o.DataDir, o.ConfigDir) == nil {
+			return home
+		}
+	case "edit-directory":
+		if rec != nil && rec.Inputs["FILES_DIR"] != "" {
+			return ""
+		}
+		base := have["FILES_DIR"]
+		p := filepath.Join(base, "projects")
+		if base != "" && CheckInput(kind, p) == nil && checkEditDir(p, base, o.DataDir, o.ConfigDir) == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+// folderEnv is what the folders module's reader is told, derived from the two
+// folder inputs: where the edit folder lies in the base, and which folders of
+// the install lie in it (never served, whatever an admin picks).
+func folderEnv(st *Stack, o Options) string {
+	base := baseDirOf(st, o.Inputs)
+	if base == "" {
+		return ""
+	}
+	var forbid []string
+	for _, d := range []string{o.DataDir, o.ConfigDir} {
+		if d == "" {
+			continue
+		}
+		if rel := editRel(d, base); rel != "" {
+			forbid = append(forbid, "base/"+rel)
+		}
+	}
+	return envLine("BOTHY_FILES_EDIT_REL", editRel(o.Inputs["FILES_EDIT_DIR"], base)) +
+		envLine("BOTHY_FILES_FORBID", strings.Join(forbid, ":"))
 }

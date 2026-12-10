@@ -104,6 +104,35 @@
       ]
     },
     {
+      "name": "files-raw",
+      "description": "Preview, download and archive files from Files - served from a separate origin (port 8100), for signed-in viewers.",
+      "mem_mib": 0,
+      "requires": [
+        "edge",
+        "notes",
+        "login"
+      ],
+      "provides": [],
+      "services": [],
+      "files": [
+        "traefik/dynamic/bothy-files-bytes.yml"
+      ],
+      "mkdirs": [
+        "traefik/dynamic"
+      ],
+      "publish": [
+        {
+          "service": "traefik",
+          "container": 8100,
+          "env": "BOTHY_SANDBOX_PORT",
+          "default": 8100
+        }
+      ],
+      "overlays": [
+        "traefik"
+      ]
+    },
+    {
       "name": "files-write",
       "description": "Edit the notes in Files - write and delete for the editor role, behind the login; every overwrite is snapshotted first, and the snapshots are backed up.",
       "mem_mib": 0,
@@ -125,6 +154,38 @@
       ],
       "overlays": [
         "bothy-files"
+      ]
+    },
+    {
+      "name": "folders",
+      "description": "Settings \u003e Folders - an admin chooses which folders of this machine Files serves, which may be edited and which are scanned for projects; with the config forms.",
+      "mem_mib": 0,
+      "requires": [
+        "files-write",
+        "settings"
+      ],
+      "provides": [],
+      "services": [],
+      "files": [
+        "bothy-files/policy/policy-folders.toml",
+        "traefik/dynamic/bothy-config.yml",
+        "traefik/dynamic/bothy-folders.yml"
+      ],
+      "mkdirs": [
+        "bothy-files/base",
+        "bothy-files/config-trash",
+        "bothy-files/edit",
+        "bothy-files/policy",
+        "bothy-settings/share",
+        "traefik/dynamic"
+      ],
+      "inputs": [
+        "FILES_DIR",
+        "FILES_EDIT_DIR"
+      ],
+      "overlays": [
+        "bothy-files",
+        "bothy-settings"
       ]
     },
     {
@@ -616,6 +677,12 @@
       "default": 3000
     },
     {
+      "service": "traefik",
+      "container": 8100,
+      "env": "BOTHY_SANDBOX_PORT",
+      "default": 8100
+    },
+    {
       "service": "oauth2-proxy-headlamp",
       "container": 4180,
       "env": "BOTHY_HEADLAMP_PORT",
@@ -638,6 +705,9 @@
   "mkdirs": [
     "alloy/alloy",
     "bothy-files/audit",
+    "bothy-files/base",
+    "bothy-files/config-trash",
+    "bothy-files/edit",
     "bothy-files/notes",
     "bothy-files/policy",
     "bothy-files/trash",
@@ -646,6 +716,7 @@
     "bothy-ops/state/tokens",
     "bothy-ops/state/updates",
     "bothy-ops/state/updates/spool",
+    "bothy-settings/share",
     "bothy-settings/state",
     "bothy-web/data",
     "grafana/dashboards",
@@ -663,6 +734,7 @@
   ],
   "files": [
     "alloy/alloy/config.alloy",
+    "bothy-files/policy/policy-folders.toml",
     "bothy-files/policy/policy-write.toml",
     "bothy-files/policy/policy.toml",
     "grafana/dashboards/box-health.json",
@@ -680,7 +752,10 @@
     "loki/config/local-config.yaml",
     "traefik/dynamic/auth.yml",
     "traefik/dynamic/bothy-admin.yml",
+    "traefik/dynamic/bothy-config.yml",
+    "traefik/dynamic/bothy-files-bytes.yml",
     "traefik/dynamic/bothy-files-write.yml",
+    "traefik/dynamic/bothy-folders.yml",
     "traefik/dynamic/bothy-gates.yml",
     "traefik/dynamic/bothy-ops.yml",
     "traefik/dynamic/bothy-settings.yml",
@@ -711,6 +786,11 @@
     "http": [
       {
         "path": "/-/api/files/write",
+        "contains": "\"error\"",
+        "behind_login": true
+      },
+      {
+        "path": "/-/api/files/sources/status",
         "contains": "\"error\"",
         "behind_login": true
       },
@@ -870,6 +950,10 @@
       "dir": "bothy-files/audit"
     },
     {
+      "module": "folders",
+      "dir": "bothy-files/config-trash"
+    },
+    {
       "module": "logs",
       "volume": "monitoring_loki_data"
     },
@@ -914,6 +998,18 @@
       "kind": "email",
       "required": true,
       "description": "the e-mail address of the first login. Keycloak signs in by e-mail; this person gets the viewer, editor, operator and admin roles. Its password is the generated DEV_LOGIN_PASSWORD secret."
+    },
+    {
+      "name": "FILES_DIR",
+      "flag": "files-dir",
+      "kind": "base-directory",
+      "description": "the folder an admin may choose Files' folders from, mounted read-only (default - your home folder)."
+    },
+    {
+      "name": "FILES_EDIT_DIR",
+      "flag": "files-edit-dir",
+      "kind": "edit-directory",
+      "description": "the one folder inside --files-dir that Files may be allowed to edit (default - its projects/ folder, when there is one)."
     },
     {
       "name": "GF_SMTP_ENABLED",

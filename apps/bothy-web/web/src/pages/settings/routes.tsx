@@ -17,6 +17,7 @@ import { AppearanceSettings } from './Appearance';
 import { LayoutSettings } from './Layout';
 import { DataSettings } from './Data';
 import { PlacementSettings } from './Placement';
+import { FoldersSettings } from './Folders';
 import { UsersSettings } from './Users';
 import { CredentialsSettings } from './Credentials';
 import { LocksSettings } from './Locks';
@@ -35,6 +36,7 @@ export const SETTINGS_PAGES: Record<string, () => React.ReactElement> = {
   layout: LayoutSettings,
   data: DataSettings,
   placement: PlacementSettings,
+  folders: FoldersSettings,
   users: UsersSettings,
   credentials: CredentialsSettings,
   locks: LocksSettings,

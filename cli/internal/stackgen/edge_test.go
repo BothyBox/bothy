@@ -108,7 +108,13 @@ func checkInstalledCompose(t *testing.T, p, s string, metaJSON []byte) {
 	}
 	eb, _ := json.Marshal(edge)
 	es := string(eb)
-	if strings.Contains(es, "docker.sock") || strings.Contains(es, "8100") || strings.Contains(es, "privileged") {
+	// the sandbox entrypoint (:8100) is there exactly when a module publishes it
+	// (files-raw): never listening on a port nobody asked for
+	sandbox := false
+	for _, r := range meta.Publish {
+		sandbox = sandbox || (r.Service == "traefik" && r.Container == 8100)
+	}
+	if strings.Contains(es, "docker.sock") || strings.Contains(es, "--entrypoints.sandbox.address=:8100") != sandbox || strings.Contains(es, "privileged") {
 		t.Errorf("%s: the edge has the socket, the sandbox entrypoint or privilege: %s", p, es)
 	}
 	if !strings.Contains(es, "--providers.file.directory=/etc/traefik/dynamic") || !strings.Contains(es, "--api=true") {

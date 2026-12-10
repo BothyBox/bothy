@@ -39,6 +39,12 @@ type InputRow struct {
 //	              module's overlay may re-mount that same folder :rw (files-write
 //	              in a set with a login, #580); the installer also refuses the
 //	              install root or config dir, anything inside or above them
+//	base-directory  a `directory` that may CONTAIN the install (a home does),
+//	              not lie inside it; bound read-only only. Defaults to the
+//	              installing user's home (the folders module's --files-dir)
+//	edit-directory  a folder strictly inside the base-directory one, with no
+//	              dot component, outside the install: the one an overlay may
+//	              bind :rw (--files-edit-dir)
 //	namespaces    a comma list of Kubernetes namespace names (#576), at most 16,
 //	              none repeated and none of Kubernetes' or Bothy's own
 //	k8s-name      one Kubernetes object name (#582: the editable ConfigMap),
@@ -49,7 +55,7 @@ type InputRow struct {
 //	              control character (an SMTP login, a sender's name)
 //	emails        e-mail addresses separated by ';' or ','
 //	starttls      OpportunisticStartTLS, MandatoryStartTLS or NoStartTLS
-var InputKinds = map[string]bool{"address": true, "email": true, "kube-context": true, "docker-network": true, "directory": true, "namespaces": true, "k8s-name": true, "bool": true, "hostport": true, "text": true, "emails": true, "starttls": true}
+var InputKinds = map[string]bool{"address": true, "email": true, "kube-context": true, "docker-network": true, "directory": true, "base-directory": true, "edit-directory": true, "namespaces": true, "k8s-name": true, "bool": true, "hostport": true, "text": true, "emails": true, "starttls": true}
 
 var flagNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
 
@@ -94,7 +100,7 @@ func (ms *Modes) validateInputs() error {
 			case secret[in.Name]:
 				return fmt.Errorf("%s is also declared as a secret: a value is one or the other", who)
 			case !InputKinds[in.Kind]:
-				return fmt.Errorf("%s: kind %q is not one of address, email, emails, kube-context, docker-network, directory, namespaces, k8s-name, bool, hostport, text, starttls", who, in.Kind)
+				return fmt.Errorf("%s: kind %q is not one of address, email, emails, kube-context, docker-network, directory, base-directory, edit-directory, namespaces, k8s-name, bool, hostport, text, starttls", who, in.Kind)
 			case !flagNameRe.MatchString(in.Flag) || ReservedFlags[in.Flag]:
 				return fmt.Errorf("%s: flag %q must be lower-case words joined by '-' and not one of the installer's own flags", who, in.Flag)
 			case strings.TrimSpace(in.Description) == "":

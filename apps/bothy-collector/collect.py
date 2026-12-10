@@ -111,6 +111,65 @@ def _abs_env(var: str, default: Path) -> Path:
 # not flat.
 PROJECT_ROOTS = [_abs_env("PROJECTS_ROOT", Path.home() / "projects")]
 SCAN_DEPTH = 3
+
+
+# On an installed box whose folders an admin chooses (Settings > Folders), the
+# folders to scan are the ones marked for projects there. The list is the
+# stack's bothy-settings/share/sources.json, its paths taken from the base
+# folder the stack mounts (FILES_DIR in the stack's .env).
+def _env_value(env_file: str, name: str) -> str:
+    try:
+        with open(env_file, encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith(name + "="):
+                    return line.split("=", 1)[1].strip().strip("'")
+    except OSError:
+        pass
+    return ""
+
+
+def folder_sources() -> list[tuple[dict[str, Any], Path]] | None:
+    """(record, host folder) for every source the admin listed, or None when
+    this box has no such list (a checkout, or none chosen yet).
+
+    A list that cannot be read exactly is no folders at all, not the default:
+    scanning somewhere nobody chose would put its projects on the page."""
+    stack = os.environ.get("BOTHY_STACK_DIR")
+    if os.environ.get("BOTHY_LAYOUT") != "installed" or not stack:
+        return None
+    base = _env_value(os.environ.get("BOTHY_ENV_FILE") or os.path.join(stack, ".env"), "FILES_DIR")
+    listing = Path(stack) / "bothy-settings" / "share" / "sources.json"
+    if not os.path.isabs(base) or not listing.exists():
+        return None
+    # imported here: only an installed box has a list to read
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bothy-common"))
+    from bothy_common import sources
+    try:
+        records = sources.loads(listing.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, sources.SourceError) as e:
+        print(f"collect.py: {listing} refused, no folder is scanned: {e}", file=sys.stderr)
+        return []
+    if not records:
+        return None
+    real_base = os.path.realpath(base)
+    out = []
+    for r in records:
+        folder = os.path.join(real_base, r["path"]) if r["path"] else real_base
+        # a symlinked source is refused, as Files refuses it
+        try:
+            same = os.path.realpath(folder) == folder
+        except (OSError, ValueError):
+            continue
+        if same:
+            out.append((r, Path(folder)))
+    return out
+
+
+def project_roots() -> list[Path]:
+    listed = folder_sources()
+    if listed is None:
+        return PROJECT_ROOTS
+    return [folder for r, folder in listed if r["capabilities"]["projects"]]
 DECL_NAME = "project.dev.yml"
 
 # The repo this file runs from, not a guessed ~/stacks: the checkout can move -
@@ -148,6 +207,19 @@ PLACEMENT = Path(
     )
 )
 PLACEMENT_KINDS = ("container:", "project:", "k8s:")
+
+
+def placement_file() -> Path:
+    """Where placement is read from: the override, else - on an installed box
+    with a `stacks` folder holding one - the checkout's, which is the file the
+    config forms edit, else the one beside this script."""
+    if os.environ.get("BOTHY_COLLECTOR_PLACEMENT") or os.environ.get("PORTAL_COLLECTOR_PLACEMENT"):
+        return PLACEMENT
+    for record, folder in folder_sources() or []:
+        own = folder / "apps" / "bothy-collector" / "placement.yml"
+        if record["name"] == "stacks" and own.is_file():
+            return own
+    return PLACEMENT
 
 # ── placement ────────────────────────────────────────────────────────────────
 
@@ -228,7 +300,7 @@ def find_declarations() -> list[Path]:
     wins, so the answer does not depend on the order the filesystem lists in.
     """
     found: list[Path] = []
-    for root in PROJECT_ROOTS:
+    for root in project_roots():
         if not root.is_dir():
             continue
         for depth in range(1, SCAN_DEPTH + 1):
@@ -1161,7 +1233,7 @@ def main() -> int:
     }
     # Absent file -> absent key, so a box without one serves byte-for-byte the
     # payload it served before placement existed.
-    placement = load_placement()
+    placement = load_placement(placement_file())
     if placement is not None:
         payload["placement"] = placement
 

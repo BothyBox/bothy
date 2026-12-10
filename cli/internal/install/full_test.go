@@ -161,6 +161,12 @@ func (b *fbox) filesWriteGated() bool {
 	return err == nil && strings.Contains(string(raw), "Path(`/-/api/files/write`)") && strings.Contains(string(raw), "files-deidentify, sso-editor, sso-errors]")
 }
 
+// foldersGated: the edge on disk routes Settings > Folders behind sso-admin.
+func (b *fbox) foldersGated() bool {
+	raw, err := os.ReadFile(filepath.Join(b.o.stackDir(), "traefik", "dynamic", "bothy-folders.yml"))
+	return err == nil && strings.Contains(string(raw), "Path(`/-/api/files/sources/status`)") && strings.Contains(string(raw), "files-deidentify, sso-admin, sso-errors]")
+}
+
 // adminGated: the edge on disk routes the Settings admin reads behind the
 // dev box's gate, sso-operator (#596).
 func (b *fbox) adminGated() bool {
@@ -184,6 +190,8 @@ func newFbox(t *testing.T, mode string) *fbox {
 		case login && (strings.Contains(u, "/-/api/prom/") || strings.Contains(u, "/-/api/loki/")):
 			return 401, []byte("sign in"), nil
 		case strings.Contains(u, "/-/api/files/write") && b.filesWriteGated():
+			return 401, []byte("sign in"), nil
+		case strings.Contains(u, "/-/api/files/sources/status") && b.foldersGated():
 			return 401, []byte("sign in"), nil
 		case strings.Contains(u, "/-/api/admin/") && b.adminGated():
 			return 401, []byte("sign in"), nil
@@ -403,7 +411,7 @@ func TestModeChangesKeepDataAndRollBack(t *testing.T) {
 	if kc, err := os.ReadFile(filepath.Join(b.o.ConfigDir, "kube", "kubeconfig")); err != nil || string(kc) != emptyKubeconfig {
 		t.Errorf("kubeconfig: %q %v", kc, err)
 	}
-	if !strings.Contains(out, "+dashboards,files-write,host-metrics,k8s-ui,postgres,postgres-port,settings-admin,sso") || !strings.Contains(out, "behind the login") {
+	if !strings.Contains(out, "+dashboards,files-raw,files-write,folders,host-metrics,k8s-ui,postgres,postgres-port,settings-admin,sso") || !strings.Contains(out, "behind the login") {
 		t.Errorf("mode change output:\n%s", out)
 	}
 

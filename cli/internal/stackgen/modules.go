@@ -202,8 +202,8 @@ func (ms *Modes) validateVocabulary() error {
 			case containsStr(m.Services, p.Service):
 			case len(m.Services) > 0:
 				return fmt.Errorf("%s: publish names %q, which it does not run", who, p.Service)
-			case !p.Loopback:
-				return fmt.Errorf("%s: runs no service, so it may publish only on loopback (loopback: true), not %q", who, p.Service)
+			case !p.Loopback && !containsStr(m.Requires, "login"):
+				return fmt.Errorf("%s: runs no service, so without requiring a login it may publish only on loopback (loopback: true), not %q", who, p.Service)
 			case !ms.requiredRuns(n, p.Service):
 				return fmt.Errorf("%s: publish names %q, which no module it requires runs", who, p.Service)
 			}

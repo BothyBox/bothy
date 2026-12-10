@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -51,6 +52,8 @@ type MigrateOptions struct {
 	// Sleep and Now are the clock (tests replace them).
 	Sleep func(time.Duration)
 	Now   func() time.Time
+	// spellings are other paths that name From (symlinks to it).
+	spellings []string
 }
 
 func (mo MigrateOptions) dir() string        { return filepath.Join(mo.DataDir, "migration") }
@@ -277,10 +280,11 @@ type migration struct {
 	rec         *MigrationRecord // an earlier migration of this root, if any
 	receipt     *Receipt
 	imageTag    string
-	addModules  []string // beyond the mode's preset (the cluster overlay, carried)
-	ociFile     string   // the checkout's oci-auth.env, carried as oci-sources (#596)
-	ociSkip     string   // why an oci-auth.env that exists is not carried
-	asideBefore []byte   // the receipt a --back put aside, as it was
+	addModules  []string       // beyond the mode's preset (the cluster overlay, carried)
+	folders     []folderSource // the checkout's Files roots, seeded into Settings > Folders
+	ociFile     string         // the checkout's oci-auth.env, carried as oci-sources (#596)
+	ociSkip     string         // why an oci-auth.env that exists is not carried
+	asideBefore []byte         // the receipt a --back put aside, as it was
 	clusterFrom string
 }
 
@@ -301,6 +305,7 @@ func Migrate(ctx context.Context, h Host, mo MigrateOptions, out io.Writer) erro
 	if r, err := filepath.EvalSymlinks(from); err == nil {
 		from = r
 	}
+	mo.spellings = checkoutSpellings(from, mo.From, mo.Home)
 	mo.From = from
 	if !isCheckoutRoot(from) {
 		return &CodedError{ExitUsage, fmt.Sprintf("%s is not a BothyBox checkout (no .git next to apps/bothy-ops/updates.toml)", from)}
@@ -408,6 +413,7 @@ func inventory(ctx context.Context, h Host, mo MigrateOptions) (*migration, erro
 		}
 	}
 	m.readVolumes(ctx, h)
+	m.readFolders()
 	m.readSecrets()
 	m.readState()
 	m.readUnits(ctx, h)
@@ -682,8 +688,19 @@ func (m *migration) readContainers(ctx context.Context, h Host) error {
 		if len(f) > 8 {
 			c.Ports = f[8]
 		}
-		if rel, err := filepath.Rel(m.mo.From, c.WorkDir); err != nil || strings.HasPrefix(rel, "..") {
+		// Compose labels carry the path `just up` was run from, which may be a
+		// symlink to the checkout (it was moved and a link left behind).
+		real := resolvedPath(c.WorkDir)
+		if rel, err := filepath.Rel(m.mo.From, real); err != nil || strings.HasPrefix(rel, "..") {
 			continue // not the checkout's (the installed stack's, a project's)
+		}
+		if real != c.WorkDir {
+			m.mo.spellings = addSpelling(m.mo.spellings, m.mo.From, spellingOf(c.WorkDir, m.mo.From))
+			files := strings.Split(c.ConfigFiles, ",")
+			for i := range files {
+				files[i] = resolvedPath(files[i])
+			}
+			c.WorkDir, c.ConfigFiles = real, strings.Join(files, ",")
 		}
 		m.containers = append(m.containers, c)
 		if c.State == "running" {
@@ -758,6 +775,10 @@ func (m *migration) readSecrets() {
 		case in.Required:
 			m.refuse("%s is not in the checkout's .env: pass --%s (%s)", in.Name, in.Flag, in.Description)
 		}
+	}
+	if m.st.hasModule("folders") {
+		// read by readFolders as the base and the projects folder
+		declared["HOME_ROOT"], declared["PROJECTS_ROOT"] = true, true
 	}
 	for k := range m.env {
 		if !declared[k] {
@@ -969,8 +990,10 @@ func (m *migration) readUnits(ctx context.Context, h Host) {
 			if t, err := filepath.EvalSymlinks(p); err == nil && strings.HasPrefix(t, m.mo.From+string(filepath.Separator)) {
 				ref = true
 			}
-			if b, err := os.ReadFile(p); err == nil && pathMentioned(string(b), m.mo.From) {
-				ref = true
+			if b, err := os.ReadFile(p); err == nil {
+				for _, dir := range append([]string{m.mo.From}, m.mo.spellings...) {
+					ref = ref || pathMentioned(string(b), dir)
+				}
 			}
 			if ref {
 				hit[strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(n, ".service"), ".timer"), ".path")] = true
@@ -996,6 +1019,56 @@ func (m *migration) readUnits(ctx context.Context, h Host) {
 		if u.System && strings.Contains(u.Name, "updater") && u.State == "enabled" {
 			m.refuse("the checkout's system unit %s is enabled: it can rebuild the checkout's `bothy` project over the installed one. Run `sudo systemctl disable --now %s` first (bothy does not run sudo); --back prints the command that enables it again", u.Name, u.Name)
 		}
+	}
+}
+
+// checkoutSpellings are the other paths that name the checkout: --from as
+// typed, and the usual ~/stacks, when either is a symlink to it. A unit file
+// written before the checkout moved still names the old one.
+func checkoutSpellings(from, given, home string) []string {
+	var out []string
+	if abs, err := filepath.Abs(given); err == nil {
+		out = addSpelling(out, from, abs)
+	}
+	if p := filepath.Join(home, "stacks"); home != "" && realDir(p) == from {
+		out = addSpelling(out, from, p)
+	}
+	return out
+}
+
+func addSpelling(list []string, from, p string) []string {
+	if p == "" || p == from || slices.Contains(list, p) {
+		return list
+	}
+	return append(list, p)
+}
+
+// spellingOf is the part of dir that stands for the checkout at from: the
+// ancestor of dir that resolves to it ("" when none does).
+func spellingOf(dir, from string) string {
+	for d := filepath.Clean(dir); d != filepath.Dir(d); d = filepath.Dir(d) {
+		if realDir(d) == from {
+			return d
+		}
+	}
+	return ""
+}
+
+// resolvedPath resolves the symlinks in as much of p as exists: a compose
+// label may name a folder that has since been removed from the checkout.
+func resolvedPath(p string) string {
+	if p == "" {
+		return p
+	}
+	rest := ""
+	for d := filepath.Clean(p); ; d = filepath.Dir(d) {
+		if r, err := filepath.EvalSymlinks(d); err == nil {
+			return filepath.Join(r, rest)
+		}
+		if d == filepath.Dir(d) {
+			return p
+		}
+		rest = filepath.Join(filepath.Base(d), rest)
 	}
 }
 
@@ -1264,6 +1337,7 @@ func (m *migration) print(p func(string, ...any)) {
 		}
 	}
 
+	m.printFolders(p)
 	if g := m.grafana(); len(g) > 0 {
 		p("\nGrafana (what the installed box has, item by item):")
 		for _, l := range g {
@@ -1381,7 +1455,9 @@ func (m *migration) print(p func(string, ...any)) {
 		p("  - paths.tsv row %s: this binary does not know where it belongs", u)
 	}
 	p("  - containers and images are not moved: the installed stack runs the release's images by digest")
-	if m.st.hasModule("files-write") {
+	if m.st.hasModule("folders") {
+		p("  - Files: the folders are carried (above); the config forms edit the `stacks` folder's placement.yml, but renaming a project from the portal needs Docker's container list, which an installed box does not give the browser")
+	} else if m.st.hasModule("files-write") {
 		p("  - Files on the installed box serves the notes folder only (no home, projects or stacks roots, no config forms, no sandbox origin); editors save into the folder itself, with snapshots in <root>/stack/bothy-files/trash")
 	} else {
 		p("  - Files on the installed box is a read-only notes reader (no write routes, no sandbox origin)")
@@ -1600,6 +1676,12 @@ func (m *migration) apply(ctx context.Context, h Host, out io.Writer) error {
 
 	// 5. live state: copies, verified by hash; a different earlier copy is moved aside, never deleted
 	p("\n-> copying live state")
+	if len(m.folders) > 0 {
+		if err := writeFolderSeed(o, m.folders); err != nil {
+			return fail("write the Files folders", err)
+		}
+		p("   wrote %d Files folder(s) for Settings > Folders", len(m.folders))
+	}
 	for _, r := range m.state {
 		if r.Dst == "" || !r.exists || r.Bind {
 			continue

@@ -1,0 +1,19 @@
+# Raw bytes and archives on an installed box: the `files-raw` module, which
+# requires a login. The same two routes, on the same SANDBOX entrypoint (:8100),
+# as the dev box's edge/dynamic/bothy-files.yml (bothy-files-download) - read
+# that router's comments before changing anything here. A different port is a
+# different origin: a hostile SVG or PDF served here cannot read the portal.
+#
+# `viewer`, like every read. No sso-errors: the sign-in page does not exist on
+# this origin and must not. Side-effect-free GETs only, never `buffering`.
+#
+# WARNING - the edge directory is rendered as a Go template: never write a
+# doubled brace here, not even in a comment.
+http:
+  routers:
+    bothy-files-download:
+      rule: "Path(`/-/api/files/raw`) || Path(`/-/api/files/archive`)"
+      entryPoints: [sandbox]
+      priority: 105
+      service: bothy-files
+      middlewares: [bothy-files-strip, files-deidentify, sso-viewer]

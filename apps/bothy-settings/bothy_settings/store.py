@@ -804,11 +804,16 @@ class Store:
             raise NotFound(f"{m.module}.{m.key} is not set")
         return m.value
 
-    def read_audit(self, *, after_id: int = 0, limit: int = 100) -> list[dict[str, object]]:
+    def read_audit(self, *, after_id: int = 0, limit: int = 100,
+                   module: str | None = None) -> list[dict[str, object]]:
+        """Rows after `after_id`, oldest first; with `module`, that module's
+        newest rows, newest first."""
+        where, order = ("id > ?", "id") if module is None else ("id > ? AND module = ?", "id DESC")
+        args = (int(after_id),) if module is None else (int(after_id), module)
         with self._lock:
             rows = self._conn.execute(
                 "SELECT id, at, actor, surface, action, module, key, old_json, new_json, detail, request_id "
-                "FROM audit WHERE id > ? ORDER BY id LIMIT ?", (int(after_id), max(1, min(int(limit), 1000)))
+                f"FROM audit WHERE {where} ORDER BY {order} LIMIT ?", (*args, max(1, min(int(limit), 1000)))
             ).fetchall()
         return [dict(r) for r in rows]
 

@@ -92,6 +92,7 @@ except ImportError:  # a checkout: apps/bothy-common is the package's parent
 
 import config_api  # noqa: E402
 from bothy_common import safepath  # noqa: E402
+from bothy_common import sources  # noqa: E402
 from bothy_common.audit import AuditLog, flat  # noqa: E402
 from bothy_common.http import JsonHandler, Refused, serve  # noqa: E402
 
@@ -288,9 +289,13 @@ def git(root: str, *args: str) -> subprocess.CompletedProcess:
     subprocess with a list means a filename containing `;` or `$(...)` is an
     argument and can never become a command. The whole class of shell-injection
     bugs is removed by construction rather than by escaping.
+
+    --literal-pathspecs because a path here is a NAME, never a pattern: a file
+    called `:(top)` or `*` would otherwise select other files, past the rules
+    resolve() applied to the one that was asked for.
     """
     return subprocess.run(
-        ["git", "-C", root, *args],
+        ["git", "-C", root, "--literal-pathspecs", *args],
         capture_output=True, text=True, timeout=GIT_TIMEOUT,
     )
 
@@ -309,7 +314,12 @@ def git(root: str, *args: str) -> subprocess.CompletedProcess:
 # mount as an opaque 500 instead of a 403. And /git/push through
 # home/projects/<repo> passed the read-only check that the `projects` root
 # exists to enforce, because home was not in the set.
-READONLY_ROOTS = frozenset(safepath.ROOTS) - safepath.WRITABLE_ROOTS
+#
+# A function, not a constant: an admin's folders change at runtime
+# (safepath.refresh_sources), and a set computed at start would go on calling a
+# removed or newly read-only folder whatever it was then.
+def readonly(root_key: str) -> bool:
+    return root_key not in safepath.WRITABLE_ROOTS
 
 
 def _entry(root_key: str, e: safepath.Entry) -> dict:
@@ -335,7 +345,7 @@ def _entry(root_key: str, e: safepath.Entry) -> dict:
         # Writable means only "the root allows writes". The suffix allowlist that
         # used to narrow this is gone - see [write] in policy.toml - so the
         # explorer no longer greys out a compose file it can perfectly well save.
-        "writable": root_key not in READONLY_ROOTS,
+        "writable": not readonly(root_key),
     }
     if e.is_dir:
         row["dir"] = True
@@ -472,12 +482,21 @@ def searchable_roots() -> list[str]:
     property of. The containment test stays as a second, automatic guard for the
     case somebody does nest two roots inside one mount, where it does work.
     """
-    real = {k: os.path.realpath(p) for k, p in safepath.ROOTS.items()}
-    return sorted(
-        k for k, p in real.items()
+    # An admin's folders overlap by their base paths, not their mount paths:
+    # ALIAS_ROOTS names the base itself, and search() drops a file it has
+    # already answered under another name. Writable ones first, so the copy that
+    # is kept is the one that can be edited.
+    real = {k: os.path.realpath(p) for k, p in safepath.ROOTS.items() if not safepath.source(k)}
+    keys = [
+        k for k in safepath.ROOTS
         if k not in safepath.ALIAS_ROOTS
-        and not any(q != p and q.startswith(p + os.sep) for q in real.values())
-    )
+        and not (k in real and any(q != real[k] and q.startswith(real[k] + os.sep) for q in real.values()))
+    ]
+    # With no admin folder the order is the plain alphabetical one: it decides
+    # which root's hits survive the result cap.
+    if not any(safepath.source(k) for k in keys):
+        return sorted(keys)
+    return sorted(keys, key=lambda k: (readonly(k), k))
 
 
 def _excerpt(line: str, at: int, width: int = SEARCH_LINE_CHARS) -> tuple[str, int]:
@@ -526,6 +545,7 @@ def search(root_keys: list[str], rel: str, needle: str, *,
     truncated: dict | None = None
 
     stop = False
+    seen: set[str] = set()   # base paths already searched, under an admin's folders
     for root_key in root_keys:
         if stop:
             break
@@ -576,6 +596,11 @@ def search(root_keys: list[str], rel: str, needle: str, *,
                 break
 
             res = m.res
+            whole = safepath.base_path(root_key, res.relpath)
+            if whole is not None:
+                if whole in seen:
+                    continue
+                seen.add(whole)
             base = os.path.basename(res.relpath)
             if glob and not fnmatch.fnmatch(base.lower(), glob.lower()):
                 continue
@@ -1029,6 +1054,56 @@ def repos(root_key: str, rel: str = "") -> dict:
             "searchDepth": 2}
 
 
+# ── the folder picker (Settings > Folders) ──────────────────────────────────
+#
+# DIRECTORIES ONLY, from the one base folder this box mounts, and only those
+# that could become a source: no symlink, nothing safepath.folder_refusal()
+# refuses. It names folders; it opens no file.
+BROWSE_MAX = 1000
+
+
+def browse(rel: str) -> dict:
+    if not safepath.BASE_POLICY:
+        raise safepath.PathRefused("this box has no admin-managed folders")
+    path = sources.clean_path(rel.strip("/")) if rel.strip("/") else ""
+    why = safepath.folder_refusal(path)
+    if why:
+        raise safepath.PathRefused(why)
+    base = os.path.realpath(safepath.BASE_POLICY["path"])
+    here = os.path.join(base, path) if path else base
+    names = []
+    try:
+        with os.scandir(here) as it:
+            for e in it:
+                if e.is_dir(follow_symlinks=False):
+                    names.append(e.name)
+    except OSError as e:
+        raise safepath.PathRefused("that folder cannot be read") from e
+    out = []
+    for name in sorted(names, key=str.lower):
+        child = f"{path}/{name}" if path else name
+        if safepath.folder_refusal(child):
+            continue
+        try:
+            sources.clean_path(child)
+        except sources.SourceError:
+            continue
+        out.append({"name": name, "path": child, "editable": safepath.editable_dir(child) is not None})
+        if len(out) >= BROWSE_MAX:
+            break
+    return {"path": path, "editable": safepath.editable_dir(path) is not None,
+            "editArea": safepath.edit_area(),
+            "base": os.environ.get("BOTHY_FILES_BASE_LABEL", "") or "~",
+            "folders": out, "truncated": len(out) >= BROWSE_MAX}
+
+
+def folder_status() -> dict:
+    if not safepath.BASE_POLICY:
+        raise safepath.PathRefused("this box has no admin-managed folders")
+    return {"base": os.environ.get("BOTHY_FILES_BASE_LABEL", "") or "~",
+            "editArea": safepath.edit_area(), "sources": safepath.source_status()}
+
+
 def status(root_key: str, rel: str = "") -> dict:
     """Which files have uncommitted changes, for the repo covering `rel`.
 
@@ -1100,6 +1175,7 @@ class Handler(JsonHandler):
         route = self.route
         q = self._query()
         try:
+            safepath.refresh_sources()
             if route == "/healthz":
                 return self._send(200, {"ok": True, "roots": sorted(safepath.ROOTS),
                                         "fields": sorted(safepath.CONFIG_FIELDS)})
@@ -1113,10 +1189,16 @@ class Handler(JsonHandler):
             if route == "/roots":
                 return self._send(200, {"roots": [
                     {"key": k,
-                     "readOnly": k in READONLY_ROOTS,
+                     "readOnly": readonly(k),
                      }
                     for k in sorted(safepath.ROOTS)
                 ]})
+
+            # Settings > Folders (admin at the edge, as every gate here is).
+            if route == "/sources/browse":
+                return self._send(200, browse(q.get("path", "")))
+            if route == "/sources/status":
+                return self._send(200, folder_status())
 
             if route == "/tree":
                 root = q.get("root", "")
@@ -1138,7 +1220,7 @@ class Handler(JsonHandler):
                 except safepath.PathRefused as e:
                     return self._send(403, {"error": str(e)})
                 return self._send(200, {"root": root, "path": here, "files": files,
-                                        "readOnly": root in READONLY_ROOTS})
+                                        "readOnly": readonly(root)})
 
             if route == "/find":
                 # NAME search across a whole root, which is what the explorer's
@@ -1176,7 +1258,7 @@ class Handler(JsonHandler):
                     # /search. A bound that only appears when it fired is one a
                     # caller forgets to check.
                     "stopped": stopped,
-                    "readOnly": root in READONLY_ROOTS})
+                    "readOnly": readonly(root)})
 
             if route == "/docs":
                 # THE PROSE INDEX: every document in a root, by path, with no
@@ -1209,7 +1291,7 @@ class Handler(JsonHandler):
                     "files": [_entry(root, e) for e in hits],
                     "scanned": scanned,
                     "stopped": stopped,
-                    "readOnly": root in READONLY_ROOTS})
+                    "readOnly": readonly(root)})
 
             if route == "/dirsize":
                 # HOW BIG IS THIS FOLDER, asked at the moment somebody clicks
@@ -1320,7 +1402,7 @@ class Handler(JsonHandler):
                     "versioned": res.git_root is not None,
                     "lang": LANGS.get(os.path.splitext(res.abspath)[1].lower())
                             or LANGS.get(os.path.basename(res.abspath)),
-                    "writable": res.root_key not in READONLY_ROOTS,
+                    "writable": not readonly(res.root_key),
                     # What this edit costs, if anything, decided from the path
                     # alone so it is known before a byte is read. None for the
                     # ordinary case.
@@ -1372,7 +1454,17 @@ class Handler(JsonHandler):
                     return self._send(200, {"path": res.relpath, "diff": None,
                                             "reason": "not inside a git repository"})
                 staged = q.get("staged") == "1"
-                args = ["diff", "--no-color"] + (["--cached"] if staged else [])
+                args = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"]
+                args += ["--cached"] if staged else []
+                # ONE FILE. A directory pathspec diffs everything under it, and
+                # resolve() judged only the directory. A directory that is gone
+                # from disk still selects its files in git, so ask git which
+                # files it would show, and refuse unless that is the one asked.
+                if os.path.isdir(res.abspath):
+                    return self._send(403, {"error": "a diff is of one file, not a folder"})
+                names = git(res.git_root, *args, "--name-only", "-z", "--", res.git_relpath)
+                if any(n != res.git_relpath for n in names.stdout.split("\0") if n):
+                    return self._send(403, {"error": "a diff is of one file, not a folder"})
                 p = git(res.git_root, *args, "--", res.git_relpath)
                 # An empty diff is a fact, not a failure: the file matches HEAD,
                 # or the change is on the other side of the staging line.
@@ -1387,6 +1479,8 @@ class Handler(JsonHandler):
                 return self._archive(q)
 
             return self._send(404, {"error": "no such endpoint"})
+        except sources.SourceError as e:
+            return self._send(403, {"error": str(e)})
         except safepath.ArchiveRefused as e:
             # 413 with the numbers, so "select a smaller folder" is actionable
             # rather than a shrug. Raised during the PRE-WALK, so nothing has been
@@ -1431,6 +1525,7 @@ class Handler(JsonHandler):
         # /config/patch is the third, since bothy-config merged in (2026-09). It
         # goes through the SAME bothy_common CSRF gate, from inside
         # config_api.handle_post, before it reads a byte of the body.
+        safepath.refresh_sources()
         if route == "/config/patch":
             try:
                 return config_api.handle_post(self)
@@ -1477,7 +1572,7 @@ class Handler(JsonHandler):
             # Belt and braces with the `ro` bind mount: the kernel would refuse
             # this anyway, but failing here gives a readable reason instead of an
             # EROFS traceback, and keeps the rule visible in the code.
-            if res.root_key in READONLY_ROOTS:
+            if readonly(res.root_key):
                 return self._send(403, {
                     "error": f"the {res.root_key!r} root is read-only"})
             content = body.get("content")
@@ -1656,9 +1751,13 @@ class Handler(JsonHandler):
         # Belt and braces with the `ro` bind mount, exactly as /write does it. The
         # kernel refuses regardless, but EROFS surfaces as an opaque 500, and the
         # rule is worth being able to read in the code.
-        if res.root_key in READONLY_ROOTS:
+        if readonly(res.root_key):
             return self._send(403, {
                 "error": f"the {res.root_key!r} root is read-only"})
+
+        why = safepath.delete_refusal(res)
+        if why:
+            return self._send(403, {"error": why, "path": res.relpath})
 
         # lstat, not stat, and the FileNotFoundError branch is the 404 the caller
         # was promised would be DISTINGUISHABLE from a refusal. "there is nothing
@@ -2010,6 +2109,7 @@ def _stream_tar(out, members, note: bytes, stamp: int) -> None:
 
 
 if __name__ == "__main__":
+    safepath.refresh_sources()
     missing = [k for k, v in safepath.ROOTS.items() if not os.path.isdir(v)]
     if missing:
         sys.stderr.write(f"FATAL: roots not mounted: {missing}\n")

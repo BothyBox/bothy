@@ -43,6 +43,8 @@ export const SECTIONS: readonly SettingsSection[] = [
     lede: 'How often pages ask the box, what charts show first, how long the box keeps history.' },
   { id: 'placement', title: 'Services & placement', group: 'data', icon: 'waypoints',
     lede: 'Where each system is shown on the Overview, from apps/bothy-collector/placement.yml.' },
+  { id: 'folders', title: 'Folders', group: 'data', icon: 'folder', needs: 'admin',
+    lede: 'Which folders of this machine Files serves, which may be edited, and which are scanned for projects.' },
   { id: 'users', title: 'Users & roles', group: 'access', icon: 'users', needs: 'operator',
     lede: 'Every account in the devbox realm, and which of the five roles it holds.' },
   { id: 'credentials', title: 'Credentials', group: 'access', icon: 'key', needs: 'operator',
@@ -119,6 +121,8 @@ export const BLOCKS: readonly SettingsBlockDef[] = [
   { id: 'delivery-path', section: 'notifications', title: 'Where an alert goes', description: 'The contact point a firing alert is written to, and the routing that decides how often.', keywords: 'contact point email recipient receiver route policy repeat interval grouping smtp who gets told' },
   { id: 'delivery-state', section: 'notifications', title: 'Whether it arrives', description: 'The last attempt Grafana made to send an alert, and what the mail server said back.', keywords: 'smtp failed delivery 535 credentials bounced not sending email broken test proof last attempt' },
   { id: 'notification-changes', section: 'notifications', title: 'Changing where alerts go', description: 'The files and keys that decide all of this, and why none of it is editable from here yet.', keywords: 'edit change recipient add slack webhook configure contact point env GF_SMTP ALERT_EMAIL_TO' },
+  // folders
+  { id: 'folder-sources', section: 'folders', title: 'Folders Files serves', description: 'Add a folder by browsing the machine, name it, make it read-only or editable, scan it for projects.', keywords: 'folder files root source add browse directory editable read-only projects collector path' },
   // locks
   { id: 'lock-policy', section: 'locks', title: 'Lock policy', description: 'Each category of compose value and ConfigMap key, whether it is locked, and who changed it last.', keywords: 'lock unlock policy editable config env environment configmap secret address security boundary socket admin' },
   // audit

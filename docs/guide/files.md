@@ -61,6 +61,27 @@ served, which is what keeps `.github/` inside a repository openable. The rule is
 per-root, because it would be wrong for a repository: `.gitignore` and
 `.env.example` are things you open on purpose.
 
+## Choosing the folders on an installed box
+
+An installed `full` box has no policy file to edit. Its roots are the install's
+own `notes` folder plus whatever an admin adds in **Settings > Folders**: browse
+to a folder, name it, and choose whether editors may change it and whether the
+collector scans it for `project.dev.yml`. A change applies at the next request.
+
+* Folders are chosen from one base folder, your home unless `bothy install` was
+  given `--files-dir`.
+* Only folders inside the editable folder (`--files-edit-dir`, by default
+  `projects/` in the base) can be made editable. The rest are read-only at the
+  mount.
+* The list starts locked; unlock it on the page or in Settings > Locks.
+* The config forms patch the source named `stacks`, when it is the stack's
+  checkout and editable.
+
+`bothy migrate` fills the list with the checkout's roots: `home` (read-only),
+`projects` (read-only, scanned) and `stacks` (editable when the checkout is
+inside the projects folder). What can never be added is in
+[SECURITY.md](../../SECURITY.md) rule 10.
+
 ## What is never served, and what is served with a label
 
 **Never, at any depth, in any root:** `.git`, `.ssh`, `.gnupg`, and a list of
