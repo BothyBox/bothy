@@ -144,6 +144,12 @@ SEVERING_EXPECTED = {"traefik", "bothy-ops", "bothy-socket-read", "bothy-socket-
 ok(set(guard.SEVERING) == SEVERING_EXPECTED,
    f"exactly the four containers on this request's own path: {sorted(guard.SEVERING)}")
 
+# An installed box's names for the same four (`bothy-<service>-1`).
+for name in ("bothy-traefik-1", "bothy-bothy-ops-1", "bothy-socket-read-1", "bothy-socket-write-1"):
+    ok(guard.severed(name, "stop") is not None, f"stop {name} is refused, as on a checkout box")
+    ok(guard.severed(name, "start") is None, f"start {name} is allowed")
+ok(guard.severed("bothy-grafana-1", "stop") is None, "an installed grafana is not severing")
+
 for name in sorted(guard.SEVERING):
     for verb in ("stop", "restart"):
         ok(guard.severed(name, verb) is not None, f"{verb} {name} is refused")

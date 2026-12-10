@@ -63,7 +63,7 @@ fi
 "$B" install --dry-run --bind 0.0.0.0 $(R "$rel") >/tmp/dry.txt 2>&1 || { cat /tmp/dry.txt; fail "dry-run rc"; }
 if grep -q "dry run: nothing was changed" /tmp/dry.txt && [ ! -e "$D" ] && [ ! -e "$C" ]; then ok "dry run printed the plan and created nothing"; else fail "dry run"; fi
 grep -c '^  do ' /tmp/dry.txt | sed 's/^/dry-run plan lines: /'
-grep -q "960 MiB needed" /tmp/dry.txt && ok "RAM gate: 960 MiB needed" || fail "RAM gate line: $(grep memory /tmp/dry.txt)"
+grep -q "1088 MiB needed" /tmp/dry.txt && ok "RAM gate: 1088 MiB needed" || fail "RAM gate line: $(grep memory /tmp/dry.txt)"
 
 echo "--- guest memory before install"; free -m | sed -n 1,2p
 t0=$(now); "$B" install --bind 0.0.0.0 $(R "$rel") >/tmp/i1.txt 2>&1 || { cat /tmp/i1.txt; fail "install rc"; }

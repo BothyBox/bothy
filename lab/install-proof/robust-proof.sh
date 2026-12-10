@@ -91,7 +91,7 @@ now=$(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo)
 "$B" install $(R) >/tmp/ram.txt 2>&1; rc=$?
 kill $hogpid 2>/dev/null; wait $hogpid 2>/dev/null
 { [ $rc -ne 0 ] && untouched && [ "$(bothy_containers)" = 0 ]; } && ok "3 low RAM (MemAvailable $now MiB): refused before any change" || { cat /tmp/ram.txt; fail "3"; }
-needs "MiB available, 960 MiB needed" /tmp/ram.txt 3
+needs "MiB available, 1088 MiB needed" /tmp/ram.txt 3
 sleep 2
 
 # ---------------------------------------------------------------- 4. interrupted, then resumed

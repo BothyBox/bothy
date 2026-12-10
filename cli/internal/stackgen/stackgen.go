@@ -121,6 +121,11 @@ type Module struct {
 	// that binds a host path (the Docker socket, /sys, /) or runs privileged.
 	// Shown by `bothy install` and `bothy module add`; refused when undeclared.
 	HostAccess []HostAccessRow `yaml:"host_access"`
+	// EdgeScrape names entrypoints the edge may open to the stack's networks
+	// while publishing no port for them, in a set with this module: a scraper's
+	// listener (Traefik's metrics, #617). Only the Prometheus entrypoint can be
+	// one, and no router may name it.
+	EdgeScrape []string `yaml:"edge_scrape"`
 	// Health is the module's contract beyond the containers' own healthchecks.
 	Health Health `yaml:"health"`
 	// Overrides adjusts a repo service for an installed box (override.go). Data
@@ -257,7 +262,11 @@ type HostAccessRow struct {
 	Service    string   `yaml:"service" json:"service"`
 	Binds      []string `yaml:"binds" json:"binds,omitempty"` // host paths, each mounted read-only
 	Privileged bool     `yaml:"privileged" json:"privileged,omitempty"`
-	Reason     string   `yaml:"reason" json:"reason"`
+	// EdgeRead is the one way a service that holds the host may be routed: a
+	// read-only socket proxy for the portal's discovery (#616). lintEdgeRead
+	// and lintReadRoute hold what that means.
+	EdgeRead bool   `yaml:"edge_read" json:"edge_read,omitempty"`
+	Reason   string `yaml:"reason" json:"reason"`
 }
 
 // VolumeMeta is a named volume of the generated set.
@@ -803,6 +812,22 @@ func GenSet(fsys fs.FS, ms *Modes, mode string, names []string) (*SetOut, error)
 		for _, k := range []string{"build", "container_name", "pull_policy", "ports", "networks", "volumes"} {
 			delete(def, k)
 		}
+		// `dev.portal.project` names one repo compose project in the portal. An
+		// installed stack is one project, so any one of them would name all of
+		// it (the whole box showed as "Monitoring · Grafana", #616).
+		if _, ok := def["labels"]; ok {
+			var kept []any
+			for _, l := range labelList(def["labels"]) {
+				if labelKey(l) != "dev.portal.project" {
+					kept = append(kept, l)
+				}
+			}
+			if len(kept) > 0 {
+				def["labels"] = kept
+			} else {
+				delete(def, "labels")
+			}
+		}
 		job := fmt.Sprint(def["restart"]) == "no"
 		def["image"] = "${" + ivar + ":?not set: run bothy install}"
 		def["pull_policy"] = "never" // the installer pulls by digest first; compose never decides what to fetch
@@ -1033,7 +1058,20 @@ func GenSet(fsys fs.FS, ms *Modes, mode string, names []string) (*SetOut, error)
 				static = append(static, edgeStatic{module: mn, name: edgeFileName(ef), body: b})
 			}
 		}
-		routes, v, err := genEdge(m, publish, defs, services, static)
+		scrape := map[string]bool{}
+		for _, mn := range set {
+			for _, ep := range ms.Modules[mn].EdgeScrape {
+				scrape[ep] = true
+			}
+		}
+		for _, h := range hostRows {
+			if h.EdgeRead {
+				if err := lintEdgeRead(h, services, m.Edge.Service); err != nil {
+					return nil, fmt.Errorf("module %s: %w", h.Module, err)
+				}
+			}
+		}
+		routes, v, err := genEdge(m, publish, defs, services, static, hostAccess, scrape)
 		if err != nil {
 			return nil, err
 		}

@@ -8,7 +8,7 @@
     {
       "name": "edge",
       "description": "The front door - Traefik with the file provider only (no Docker socket), publishing the one host port.",
-      "mem_mib": 128,
+      "mem_mib": 256,
       "core": true,
       "requires": [],
       "provides": [
@@ -66,9 +66,13 @@
       ],
       "mkdirs": [
         "alloy/alloy",
+        "alloy/host-logs",
         "loki/config"
       ],
-      "unauthenticated_read": true
+      "unauthenticated_read": true,
+      "inputs": [
+        "HOST_LOGS_DIR"
+      ]
     },
     {
       "name": "metrics",
@@ -84,12 +88,17 @@
         "cadvisor"
       ],
       "files": [
-        "victoriametrics/config/prometheus.yml"
+        "victoriametrics/config/prometheus.yml",
+        "victoriametrics/config/scrape.d/traefik.yml"
       ],
       "mkdirs": [
-        "victoriametrics/config"
+        "victoriametrics/config",
+        "victoriametrics/config/scrape.d"
       ],
-      "unauthenticated_read": true
+      "unauthenticated_read": true,
+      "overlays": [
+        "traefik"
+      ]
     },
     {
       "name": "node-metrics",
@@ -261,7 +270,7 @@
       "image_key": "traefik",
       "image_var": "BOTHY_IMAGE_TRAEFIK",
       "own": false,
-      "mem_mib": 128
+      "mem_mib": 256
     },
     {
       "name": "victoriametrics",
@@ -282,6 +291,7 @@
   ],
   "mkdirs": [
     "alloy/alloy",
+    "alloy/host-logs",
     "bothy-files/notes",
     "bothy-files/policy",
     "bothy-ops/audit",
@@ -293,14 +303,16 @@
     "bothy-web/data",
     "loki/config",
     "traefik/dynamic",
-    "victoriametrics/config"
+    "victoriametrics/config",
+    "victoriametrics/config/scrape.d"
   ],
   "files": [
     "alloy/alloy/config.alloy",
     "bothy-files/policy/policy.toml",
     "loki/config/local-config.yaml",
     "traefik/dynamic/routes.yml",
-    "victoriametrics/config/prometheus.yml"
+    "victoriametrics/config/prometheus.yml",
+    "victoriametrics/config/scrape.d/traefik.yml"
   ],
   "networks": [
     "bothy-controlsocknet",
@@ -418,6 +430,12 @@
     }
   ],
   "inputs": [
+    {
+      "name": "HOST_LOGS_DIR",
+      "flag": "host-logs-dir",
+      "kind": "directory",
+      "description": "an existing folder of *.log files written by processes outside containers, shipped to Loki as job=host-processes, read-only (bothy migrate passes the checkout's ~/.local/state/devbox-logs)."
+    },
     {
       "name": "NOTES_DIR",
       "flag": "notes-dir",

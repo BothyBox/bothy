@@ -161,6 +161,21 @@ def check_verb(verb: str) -> str:
     return verb
 
 
+# An INSTALLED box keeps no `container_name` (stack/modes.yml): Compose calls the
+# same service `bothy-<service>-1`. Without this every refusal above stops
+# matching there, and the page could stop the edge that serves it.
+_INSTALLED = re.compile(r"^bothy-(.+)-1$")
+
+
+def canonical(container: str) -> str:
+    """The checkout box's name for a container, whichever box it runs on."""
+    m = _INSTALLED.match(container)
+    if not m:
+        return container
+    service = m.group(1)
+    return f"bothy-{service}" if service.startswith("socket-") else service
+
+
 def severed(container: str, verb: str) -> str | None:
     """The reason this verb on this container is refused, or None.
 
@@ -170,7 +185,7 @@ def severed(container: str, verb: str) -> str | None:
     """
     if verb == "start":
         return None
-    return SEVERING.get(container)
+    return SEVERING.get(canonical(container))
 
 
 # ══ cluster workloads ════════════════════════════════════════════════════════

@@ -43,12 +43,16 @@ var (
 	// one method (`Path(x) && Method(GET)`, as the repo's settings and updates
 	// routes are written). A method only narrows: it never widens a path.
 	exactRuleRe = regexp.MustCompile("^" + exactAlt + "( \\|\\| " + exactAlt + ")*$")
-	pathInRule  = regexp.MustCompile("Path\\(`([^`]+)`\\)")
-	hostRuleRe  = regexp.MustCompile(`(?i)host(regexp|sni)?\s*\(`)
-	epRe        = regexp.MustCompile(`^--entrypoints\.([A-Za-z0-9_-]+)\.address=(.*)$`)
+	// every alternative narrowed to GET (the discovery reads)
+	getRuleRe  = regexp.MustCompile("^" + getAlt + "( \\|\\| " + getAlt + ")*$")
+	pathInRule = regexp.MustCompile("Path\\(`([^`]+)`\\)")
+	hostRuleRe = regexp.MustCompile(`(?i)host(regexp|sni)?\s*\(`)
+	epRe       = regexp.MustCompile(`^--entrypoints\.([A-Za-z0-9_-]+)\.address=(.*)$`)
 )
 
 const exactAlt = "Path\\(`[^`]+`\\)( && Method\\(`[A-Z]+`\\))?"
+
+const getAlt = "Path\\(`[^`]+`\\) && Method\\(`GET`\\)"
 
 // slice-valued keys in labels are comma lists (Traefik's own label rule).
 var sliceKeys = map[string]bool{"entrypoints": true, "middlewares": true, "prefixes": true}
@@ -79,7 +83,7 @@ type edgeView struct {
 // behindLogin: every router that matches the exact path is gated.
 func (v *edgeView) behindLogin(p string) bool { return v != nil && v.gated[p] && !v.ungated[p] }
 
-func genEdge(m Mode, publish []PublishRow, defs map[string]map[string]any, services map[string]any, static []edgeStatic) ([]byte, *edgeView, error) {
+func genEdge(m Mode, publish []PublishRow, defs map[string]map[string]any, services map[string]any, static []edgeStatic, hostAccess map[string]HostAccessRow, scrape map[string]bool) ([]byte, *edgeView, error) {
 	e := m.Edge
 	if e.Service == "" || e.Dir == "" {
 		return nil, nil, fmt.Errorf("edge needs a service and a dir")
@@ -88,7 +92,7 @@ func genEdge(m Mode, publish []PublishRow, defs map[string]map[string]any, servi
 	if !ok {
 		return nil, nil, fmt.Errorf("edge service %q is not in this mode", e.Service)
 	}
-	entry, err := lintEdgeStatic(e, publish, edge)
+	entry, err := lintEdgeStatic(e, publish, edge, scrape)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -161,7 +165,7 @@ func genEdge(m Mode, publish []PublishRow, defs map[string]map[string]any, servi
 			return nil, nil, err
 		}
 	}
-	if err := lintRouters(allR, allS, allM, entry, services); err != nil {
+	if err := lintRouters(allR, allS, allM, entry, services, hostAccess); err != nil {
 		return nil, nil, err
 	}
 	view := viewOf(allR, allS, allM)
@@ -313,7 +317,7 @@ func mergeStatic(st edgeStatic, routers, svcs, mws map[string]any, owner map[str
 
 // lintRouters holds every router of the installed edge to its rules, and checks
 // that what routers and middlewares point at exists in this set.
-func lintRouters(routers, svcs, mws map[string]any, entry map[string]bool, services map[string]any) error {
+func lintRouters(routers, svcs, mws map[string]any, entry map[string]bool, services map[string]any, hostAccess map[string]HostAccessRow) error {
 	for _, n := range sortedKeysAny(svcs) {
 		for _, u := range lbURLs(svcs[n]) {
 			if err := targetIsSelected(u, services); err != nil {
@@ -374,17 +378,159 @@ func lintRouters(routers, svcs, mws map[string]any, entry map[string]bool, servi
 		if svc == "" {
 			return fmt.Errorf("router %s has no service", n)
 		}
-		if _, ok := svcs[svc]; !ok {
-			return fmt.Errorf("router %s: service %q is not declared by any selected service's labels (api@internal is never routed in an installed box)", n, svc)
+		if _, ok := svcs[svc]; !ok && svc != apiService {
+			return fmt.Errorf("router %s: service %q is not declared by any selected service's labels", n, svc)
 		}
 		for _, mw := range strList(r["middlewares"]) {
 			if _, ok := mws[mw]; !ok {
 				return fmt.Errorf("router %s: middleware %q is not declared", n, mw)
 			}
 		}
+		if svc == apiService {
+			if err := lintReadRoute(r, rule, mws, apiReads); err != nil {
+				return fmt.Errorf("router %s: %s: %w", n, apiService, err)
+			}
+		}
+		for _, u := range lbURLs(svcs[svc]) {
+			pu, err := url.Parse(u)
+			if err != nil {
+				continue
+			}
+			h, holds := hostAccess[pu.Hostname()]
+			switch {
+			case !holds:
+			case !h.EdgeRead:
+				return fmt.Errorf("router %s: %s has host access: a service that holds the host is never reachable from outside", n, h.Service)
+			default:
+				if err := lintReadRoute(r, rule, mws, dockerReads); err != nil {
+					return fmt.Errorf("router %s: %s: %w", n, h.Service, err)
+				}
+			}
+		}
 	}
 
 	return nil
+}
+
+// The portal's discovery reads (#616) are the only way into the Traefik API
+// and into a service that holds the host. These are what such a backend may be
+// asked, AFTER the router's rewrite: the dev box's edge/dynamic/bothy-api.yml.
+// /api/rawdata prints every middleware's values and /containers/<id>/json every
+// container's environment, so neither list ever grows a pattern.
+const apiService = "api@internal"
+
+var (
+	apiReads    = map[string]bool{"/api/http/routers": true, "/api/http/services": true, "/api/overview": true, "/api/version": true}
+	dockerReads = map[string]bool{"/containers/json": true, "/system/df": true}
+)
+
+// lintReadRoute holds a router to a discovery backend: GET only, exact paths,
+// behind a forwardAuth gate, no middleware that could change the path but a
+// replacePathRegex, and every path it can send is one of `reads`.
+func lintReadRoute(r map[string]any, rule string, mws map[string]any, reads map[string]bool) error {
+	if !exactRuleRe.MatchString(rule) || !getRuleRe.MatchString(rule) {
+		return fmt.Errorf("route exact paths, each `Path(..) && Method(`GET`)`")
+	}
+	var paths []string
+	for _, mm := range pathInRule.FindAllStringSubmatch(rule, -1) {
+		paths = append(paths, mm[1])
+	}
+	gated := false
+	for _, name := range strList(r["middlewares"]) {
+		def, _ := mws[name].(map[string]any)
+		switch {
+		case def["forwardAuth"] != nil:
+			gated = true
+		case def["errors"] != nil:
+		case len(def) == 1 && def["replacePathRegex"] != nil:
+			rp, _ := def["replacePathRegex"].(map[string]any)
+			re, err := regexp.Compile(fmt.Sprint(rp["regex"]))
+			if err != nil {
+				return fmt.Errorf("middleware %s: %w", name, err)
+			}
+			for i := range paths {
+				paths[i] = re.ReplaceAllString(paths[i], fmt.Sprint(rp["replacement"]))
+			}
+		default:
+			return fmt.Errorf("middleware %s: only a login gate, errors and replacePathRegex belong on a discovery read", name)
+		}
+	}
+	if !gated {
+		return fmt.Errorf("a discovery read is behind the login (a forwardAuth gate)")
+	}
+	for _, p := range paths {
+		if !reads[p] {
+			return fmt.Errorf("it would ask the backend for %s, which is not one of its reviewed reads", p)
+		}
+	}
+	return nil
+}
+
+// lintEdgeRead: what a routed host_access service must be. A socket proxy that
+// cannot write (POST=0, and nothing switched on beyond the two read families),
+// holding the socket and nothing else, on networks only the edge shares.
+func lintEdgeRead(h HostAccessRow, services map[string]any, edge string) error {
+	def, _ := services[h.Service].(map[string]any)
+	if h.Privileged || len(h.Binds) != 1 || h.Binds[0] != "/var/run/docker.sock" {
+		return fmt.Errorf("edge_read %s: a read-only socket proxy holds the Docker socket and nothing else", h.Service)
+	}
+	env := envMap(def["environment"])
+	if env["POST"] != "0" {
+		return fmt.Errorf("edge_read %s: POST must be 0", h.Service)
+	}
+	for k, v := range env {
+		if v != "0" && k != "CONTAINERS" && k != "SYSTEM" {
+			return fmt.Errorf("edge_read %s: %s=%s: only CONTAINERS and SYSTEM may be on", h.Service, k, v)
+		}
+	}
+	mine := map[string]bool{}
+	for _, n := range networkNames(def["networks"]) {
+		mine[n] = true
+	}
+	if len(mine) == 0 {
+		return fmt.Errorf("edge_read %s: name the network it shares with the edge", h.Service)
+	}
+	for _, name := range sortedKeysAny(services) {
+		if name == h.Service || name == edge {
+			continue
+		}
+		other, _ := services[name].(map[string]any)
+		for _, n := range networkNames(other["networks"]) {
+			if mine[n] {
+				return fmt.Errorf("edge_read %s: %s shares network %s; only the edge may reach it", h.Service, name, n)
+			}
+		}
+	}
+	return nil
+}
+
+func envMap(v any) map[string]string {
+	out := map[string]string{}
+	switch e := v.(type) {
+	case map[string]any:
+		for k, x := range e {
+			out[k] = fmt.Sprint(x)
+		}
+	case []any:
+		for _, x := range e {
+			k, val, _ := strings.Cut(fmt.Sprint(x), "=")
+			out[k] = val
+		}
+	}
+	return out
+}
+
+// networkNames: a service's networks in either compose form; none is `default`.
+func networkNames(v any) []string {
+	switch n := v.(type) {
+	case map[string]any:
+		return sortedKeysAny(n)
+	case []any:
+		return strList(n)
+	case []string:
+		return n
+	}
+	return []string{"default"}
 }
 
 func sortedKeysAny(m map[string]any) []string {
@@ -433,7 +579,7 @@ func sortedSet(m map[string]bool) []string {
 
 // lintEdgeStatic checks the Traefik static config the mode ends up with and
 // returns the set of entrypoint names it declares.
-func lintEdgeStatic(e *EdgeSpec, publish []PublishRow, edge map[string]any) (map[string]bool, error) {
+func lintEdgeStatic(e *EdgeSpec, publish []PublishRow, edge map[string]any, scrape map[string]bool) (map[string]bool, error) {
 	cmd := strList(edge["command"])
 	entry := map[string]bool{}
 	var pingEP, promEP bool
@@ -456,6 +602,14 @@ func lintEdgeStatic(e *EdgeSpec, publish []PublishRow, edge map[string]any) (map
 			promEP = true
 		}
 		if mm := epRe.FindStringSubmatch(c); mm != nil {
+			if scrape[mm[1]] {
+				// a scraper's listener (edge_scrape): unpublished, and left out of
+				// `entry` so that no router can be served on it
+				if !containsStr(cmd, "--metrics.prometheus.entryPoint="+mm[1]) {
+					return nil, fmt.Errorf("edge %s: edge_scrape %s: only the Prometheus metrics entrypoint may listen unpublished", e.Service, mm[1])
+				}
+				continue
+			}
 			entry[mm[1]] = true
 			addr := mm[2]
 			if strings.HasPrefix(addr, "127.0.0.1:") {

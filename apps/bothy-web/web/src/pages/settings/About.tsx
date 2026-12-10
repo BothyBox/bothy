@@ -10,6 +10,7 @@ import { Loading, Refusal, useLoad } from '../../components/settings/bits';
 import { filesHref } from '../files/routes';
 import { Button } from '../../components/ui/Button';
 import { firstPoll } from '../../components/states';
+import { canonicalName } from '../../lib/actions';
 
 // The five, in request-path order. Named, not discovered, because "is one of
 // them missing" is the question - discovery cannot report what it did not find.
@@ -34,7 +35,14 @@ export function AboutSettings() {
 function Containers() {
   const { data } = usePortal();
   if (firstPoll(data)) return <Loading rows={5} />;
-  const byName = new Map(data.nodes.filter((n) => n.container).map((n) => [n.container!.name, n]));
+  // An installed box's containers are `bothy-<service>-1`; they go in last so
+  // they win over a stopped checkout container of the same name after a migrate.
+  const found = data.nodes.filter((n) => n.container);
+  const byName = new Map([
+    ...found.map((n) => [n.container!.name, n] as const),
+    ...found.filter((n) => canonicalName(n.container!.name) !== n.container!.name)
+      .map((n) => [canonicalName(n.container!.name), n] as const),
+  ]);
   return (
     <>
       <div className="tbl-wrap scroll-shade set-tbl">

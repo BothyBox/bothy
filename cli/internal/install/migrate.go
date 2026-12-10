@@ -225,7 +225,8 @@ var clusterStateDest = map[string]struct {
 type stateRow struct {
 	Name, Src, Dst, Why string
 	File                bool            // a single file (the master key)
-	Bind                bool            // not copied: bound in place (the notes)
+	Bind                bool            // not copied: bound in place (the notes, the host logs)
+	Input               string          // a Bind row: the input that names the folder
 	Skip                map[string]bool // names not copied anywhere in the tree
 	Mode                os.FileMode     // the destination directory's mode
 	exists              bool
@@ -843,7 +844,7 @@ func (m *migration) readState() {
 		if v := m.mo.Inputs["NOTES_DIR"]; v != "" {
 			src = v // --notes-dir wins
 		}
-		row := stateRow{Name: "notes", Src: src, Bind: true,
+		row := stateRow{Name: "notes", Src: src, Bind: true, Input: "NOTES_DIR",
 			Why: "bound in place into the installed notes reader (--notes-dir; read-only, or writable by editors where the set has files-write, as full does), not copied: the one folder you edit stays the only copy, and --back leaves it as it is"}
 		if fi, err := os.Stat(src); err == nil && fi.IsDir() {
 			if err := CheckInput("directory", src); err != nil {
@@ -857,6 +858,32 @@ func (m *migration) readState() {
 					m.inputs["NOTES_DIR"] = "the checkout's NOTES_ROOT"
 				}
 				m.notesBind = src
+			}
+		}
+		m.state = append(m.state, row)
+	}
+	// The log files of processes outside containers (#618): bound in place too,
+	// so a process keeps writing where it did and the installed Alloy ships the
+	// same files. The path is the dev box's monitoring/compose.yml's.
+	if m.st.hasModule("logs") {
+		src := filepath.Join(m.mo.Home, ".local", "state", "devbox-logs")
+		if v := m.mo.Inputs["HOST_LOGS_DIR"]; v != "" {
+			src = v // --host-logs-dir wins
+		}
+		src = filepath.Clean(src)
+		row := stateRow{Name: "host logs", Src: src, Bind: true, Input: "HOST_LOGS_DIR",
+			Why: "its *.log files keep reaching Loki as job=host-processes (--host-logs-dir); bound in place, read-only, never copied"}
+		if fi, err := os.Stat(src); err == nil && fi.IsDir() {
+			if err := CheckInput("directory", src); err != nil {
+				m.refuse("the host log folder %s %v: pass --host-logs-dir", src, err)
+			} else {
+				if m.mo.Inputs == nil {
+					m.mo.Inputs = map[string]string{}
+				}
+				m.mo.Inputs["HOST_LOGS_DIR"] = src
+				if m.inputs["HOST_LOGS_DIR"] == "" {
+					m.inputs["HOST_LOGS_DIR"] = "the checkout's ~/.local/state/devbox-logs"
+				}
 			}
 		}
 		m.state = append(m.state, row)
@@ -1349,11 +1376,15 @@ func (m *migration) print(p func(string, ...any)) {
 	for _, r := range m.state {
 		switch {
 		case r.Bind && r.exists:
-			access := "read-only"
-			if m.st.hasModule("files-write") {
+			where, access := "/repos/notes in bothy-files", "read-only"
+			if r.Input == "HOST_LOGS_DIR" {
+				where = "/host-logs in alloy"
+			} else if m.st.hasModule("files-write") {
 				access = "writable by editors"
 			}
-			p("  bind       %-24s %s -> /repos/notes in bothy-files, %s (NOTES_DIR; %d file(s), %d bytes): %s", r.Name, r.Src, access, r.files, r.bytes, r.Why)
+			p("  bind       %-24s %s -> %s, %s (%s; %d file(s), %d bytes): %s", r.Name, r.Src, where, access, r.Input, r.files, r.bytes, r.Why)
+		case r.Bind && r.Input == "HOST_LOGS_DIR":
+			p("  nothing    %-24s %s does not exist: no host log files to ship", r.Name, r.Src)
 		case r.Bind:
 			p("  nothing    %-24s %s does not exist: the installed reader serves its own empty folder", r.Name, r.Src)
 		case r.Dst == "":

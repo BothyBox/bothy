@@ -199,7 +199,7 @@ func (m *migration) grafana() []string {
 	if m.st.hasModule("host-metrics") {
 		out = append(out, "disk/update data   carried (host-metrics): a second, unrouted node-exporter reads the host filesystem and the updater's textfile; the update metrics need the updater units (--host)")
 	}
-	out = append(out, "Traefik dashboard  NOT carried: the installed edge exports no metrics, so \"Traefik - edge\" is empty after the migrate")
+	out = append(out, "Traefik dashboard  carried: the metrics module scrapes the edge's own metrics (job traefik), as today")
 	return out
 }
 

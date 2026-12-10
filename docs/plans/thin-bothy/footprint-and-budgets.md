@@ -14,7 +14,7 @@ compose projects that **Bothy owns** count here (`auth`, `bothy`, `edge`,
 
 | Group | Container | Resident | Compose limit |
 |---|---|---|---|
-| Edge | traefik | 64-85 MiB (varies by sample) | 128m |
+| Edge | traefik | 64-85 MiB (varies by sample) | 256m |
 | Portal | bothy-web | 8 | 64m |
 | | bothy-files | 31 | 256m |
 | | bothy-ops | 33 | 96m |
@@ -77,7 +77,7 @@ the k3s line.
 |---|---|---|---|
 | **mini** | k3s, Traefik, portal (web), settings store + API, a built-in login, ops/updater | **<= 1.0 GB** | 1.5 GB |
 | **standard** | mini + Files + slim monitoring (metrics, logs, a lighter dashboard path) + Postgres-for-Bothy if a module needs it | <= 2.0 GB | 3 GB |
-| **full** | standard + Keycloak SSO, Grafana, Headlamp-class k8s UI, the maintainer's remote-cluster module, Tempo | <= 3.5 GB | 6 GB of limits, on an **8 GB machine** (decided 2026-12-03 on #535: the limits Docker enforces add up to 5568 MiB + 512 MiB reserve; the budget is that honest sum, not a smaller number. Decided 2026-12-03 on #568: the gate needs 6080 MiB of MemAvailable, which a 6 GB machine never has, so full's machine is stated as 8 GB and the gate is unchanged. 2026-12-10: `host-metrics`, a second node-exporter of 64 MiB, makes it 5632 + 512 = 6144 MiB, #557) |
+| **full** | standard + Keycloak SSO, Grafana, Headlamp-class k8s UI, the maintainer's remote-cluster module, Tempo | <= 3.5 GB | 6 GB of limits, on an **8 GB machine** (decided 2026-12-03 on #535: the limits Docker enforces add up to 5568 MiB + 512 MiB reserve; the budget is that honest sum, not a smaller number. Decided 2026-12-03 on #568: the gate needs 6080 MiB of MemAvailable, which a 6 GB machine never has, so full's machine is stated as 8 GB and the gate is unchanged. 2026-12-10: `host-metrics`, a second node-exporter of 64 MiB, makes it 5632 + 512 = 6144 MiB, #557; #616 added the portal's read proxy, 32 MiB: 5664 + 512 = 6176 MiB; traefik raised from 128 to 256 MiB after it was marked unhealthy under the old limit: 5792 + 512 = 6304 MiB, and the mini and standard gates rise by 128 MiB too) |
 | **custom** | any set of modules | the sum, shown **before** you apply | refused if it exceeds the node's budget |
 
 **Budget is not machine size.** The installer's RAM gate asks for every container

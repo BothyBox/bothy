@@ -64,7 +64,7 @@ func TestStandardDryRun(t *testing.T) {
 		"docker pull up/victoria-metrics@", "docker pull up/cadvisor@", "docker pull up/loki@", "docker pull up/alloy@", "docker pull up/docker-socket-proxy@",
 		"cadvisor (module metrics)", "privileged", "alloy (module logs)", "socket-read (module socket-proxy)", "socket-write (module socket-proxy)",
 		"/var/run/docker.sock (read-only)", "why: ",
-		"3072", "dry run: nothing was changed",
+		"3200", "dry run: nothing was changed",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("standard dry run lacks %q:\n%s", want, s)

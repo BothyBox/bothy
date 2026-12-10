@@ -26,7 +26,8 @@ import { useLayout } from '../lib/usePrefs';
 import { orderSections } from '../lib/prefs';
 import './Overview.css';
 import { Icon as SizedIcon, IconBox } from '../components/ui/Icon';
-import { Button } from '../components/ui/Button';
+import { Button, buttonClass } from '../components/ui/Button';
+import { signInHref } from '../lib/me';
 import { Loader } from '../components/ui/Loader';
 
 // A bare colour dot is not a status. StatusIcon does this correctly elsewhere;
@@ -600,6 +601,24 @@ export function Overview() {
   const floorLinks = KNOWN_SERVICES.map(([name, port]) => ({
     id: name, name, url: `http://${location.hostname}:${port}`,
   }));
+
+  // Signed out on a box that puts discovery behind the login (#616): nothing
+  // below could be read, so say that and offer the way in. Every panel under it
+  // would otherwise explain its own 401 as something broken.
+  if (data.signedOut && data.nodes.length === 0) {
+    return (
+      <div className="overview">
+        <div className="state err ov-offline">
+          <h4>Sign in to see this box</h4>
+          <p>What is running, its ports and its health are shown to signed-in viewers.</p>
+          <div className="state-acts ov-offline-acts">
+            <a className={buttonClass({ variant: 'primary' })} href={signInHref()}>Sign in</a>
+            <Button variant="ghost" onClick={refresh}>Try again</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="overview">

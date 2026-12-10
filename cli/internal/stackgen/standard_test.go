@@ -103,7 +103,7 @@ func TestStandardStack(t *testing.T) {
 	for _, s := range meta.Services {
 		sum += s.MemMiB
 	}
-	if meta.Title != "Bothy" || meta.Project != "bothy" || sum != 2048 || sum+meta.ReserveMiB != 3072 {
+	if meta.Title != "Bothy" || meta.Project != "bothy" || sum != 2176 || sum+meta.ReserveMiB != 3200 {
 		t.Errorf("standard: title %q project %q limits %d reserve %d (the gate must be the 3 GB budget)", meta.Title, meta.Project, sum, meta.ReserveMiB)
 	}
 	var ha []string
@@ -177,6 +177,7 @@ func TestStandardStack(t *testing.T) {
 			case strings.HasPrefix(src, "./"+name+"/"), strings.HasPrefix(src, "monitoring_"):
 			case granted[name+" "+src]:
 			case name == "bothy-settings" && v == "${BOTHY_CONFIG_DIR}/secrets:/key:ro":
+			case name == "alloy" && v == "${HOST_LOGS_DIR:-./alloy/host-logs}:/host-logs:ro": // --host-logs-dir, read-only
 			case name == "bothy-files" && v == "${NOTES_DIR:-./bothy-files/notes}:/repos/notes:ro": // --notes-dir, read-only
 			default:
 				t.Errorf("%s mounts %q", name, v)

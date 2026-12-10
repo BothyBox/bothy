@@ -356,9 +356,10 @@ verify = ["every database of the dump exists, every table's row count equals the
 # ── the measurement, so the number is not mistaken for timidity ───────────────
 #
 # Counted 2026-10-11, with updater/composeenv.py's own reader: this repository's
-# compose files declare 131 environment names. 102 of them belong to a component
-# in [components] above and so reach the Config rows; the other 29 are BothyBox's
-# own four services (the settings store's two containers added four, 2026-12-02)
+# compose files declare 158 environment names. 102 of them belong to a component
+# in [components] above and so reach the Config rows; the other 56 are BothyBox's
+# own four services (the settings store's two containers added four, 2026-12-02), the
+# installed box's discovery proxy (27, stack/installed/portal-api)
 # and its admin overlay, whose component is `bothy` - class
 # own-code, pinned by a VERSION file and not by a compose service - so this tier
 # cannot reach them at all, and [config_reasons.boundary] locks those files

@@ -42,16 +42,17 @@ func TestFullStack(t *testing.T) {
 	for _, mm := range m.Modules {
 		mem += mm.MemMiB
 	}
-	if mem != 5632 || m.ReserveMiB != 512 {
-		t.Errorf("full: %d MiB of limits + %d reserve, want 5632 + 512 (the budget question on #535)", mem, m.ReserveMiB)
+	if mem != 5792 || m.ReserveMiB != 512 {
+		t.Errorf("full: %d MiB of limits + %d reserve, want 5792 + 512 (the budget question on #535)", mem, m.ReserveMiB)
 	}
-	// host access: standard's four reviewed rows, and the host-metrics reader (#557)
+	// host access: standard's four reviewed rows, the host-metrics reader (#557)
+	// and the portal's read proxy (#616)
 	var ha []string
 	for _, h := range m.HostAccess {
 		ha = append(ha, h.Service)
 	}
 	sort.Strings(ha)
-	if strings.Join(ha, ",") != "alloy,cadvisor,node-host,socket-read,socket-write" {
+	if strings.Join(ha, ",") != "alloy,cadvisor,node-host,socket-portal,socket-read,socket-write" {
 		t.Errorf("host access: %v", ha)
 	}
 	// published: the portal first, then the three module ports at their defaults
@@ -114,7 +115,7 @@ func TestFullStack(t *testing.T) {
 	}
 	if got := strings.Join(in, ","); got != "ALERT_EMAIL_TO:alert-email:optional,BOX_IP:box-ip:required,DEV_LOGIN_USER:login-email:required,FILES_DIR:files-dir:optional,FILES_EDIT_DIR:files-edit-dir:optional,GF_SMTP_ENABLED:smtp-enabled:optional,GF_SMTP_FROM_ADDRESS:smtp-from:optional,"+
 		"GF_SMTP_FROM_NAME:smtp-from-name:optional,GF_SMTP_HOST:smtp-host:optional,GF_SMTP_STARTTLS_POLICY:smtp-starttls:optional,GF_SMTP_USER:smtp-user:optional,"+
-		"GRAFANA_ADMIN_EMAIL:grafana-email:optional,GRAFANA_USER:grafana-user:optional,KUBE_CONTEXT:kube-context:optional,NOTES_DIR:notes-dir:optional" {
+		"GRAFANA_ADMIN_EMAIL:grafana-email:optional,GRAFANA_USER:grafana-user:optional,HOST_LOGS_DIR:host-logs-dir:optional,KUBE_CONTEXT:kube-context:optional,NOTES_DIR:notes-dir:optional" {
 		t.Errorf("inputs: %s", got)
 	}
 	if strings.Contains(string(set.Compose), "100.") || strings.Contains(string(set.Compose), "thales-scc") {
@@ -140,13 +141,14 @@ func TestFullStack(t *testing.T) {
 		}
 	}
 	for _, hr := range m.Verify.HTTP {
-		want := strings.HasPrefix(hr.Path, "/-/api/prom/") || strings.HasPrefix(hr.Path, "/-/api/loki/") || hr.Path == "/-/api/files/write" || hr.Path == "/-/api/files/sources/status" || hr.Path == "/-/api/admin/users"
+		want := strings.HasPrefix(hr.Path, "/-/api/prom/") || strings.HasPrefix(hr.Path, "/-/api/loki/") || hr.Path == "/-/api/files/write" || hr.Path == "/-/api/files/sources/status" || hr.Path == "/-/api/admin/users" ||
+			hr.Path == "/-/api/docker/containers/json" || hr.Path == "/-/api/traefik/version"
 		if hr.BehindLogin != want {
 			t.Errorf("health %s behind_login=%v", hr.Path, hr.BehindLogin)
 		}
 	}
 	// the routes standard had to omit, behind the login's gates; nothing ungated reaches ops or settings
-	for _, f := range []string{"auth.yml", "bothy-gates.yml", "bothy-ops.yml", "bothy-updates.yml", "bothy-settings.yml", "bothy-files-write.yml", "bothy-admin.yml"} {
+	for _, f := range []string{"auth.yml", "bothy-gates.yml", "bothy-ops.yml", "bothy-updates.yml", "bothy-settings.yml", "bothy-files-write.yml", "bothy-admin.yml", "portal-api.yml"} {
 		if _, ok := set.Files["traefik/dynamic/"+f]; !ok {
 			t.Errorf("full's edge lacks %s", f)
 		}

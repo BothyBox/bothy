@@ -8,7 +8,7 @@
     {
       "name": "edge",
       "description": "The front door - Traefik with the file provider only (no Docker socket), publishing the one host port.",
-      "mem_mib": 128,
+      "mem_mib": 256,
       "core": true,
       "requires": [],
       "provides": [
@@ -91,7 +91,7 @@
       "image_key": "traefik",
       "image_var": "BOTHY_IMAGE_TRAEFIK",
       "own": false,
-      "mem_mib": 128
+      "mem_mib": 256
     }
   ],
   "publish": [

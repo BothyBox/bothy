@@ -55,6 +55,10 @@
 #                       machine, never the network); a module that runs nothing
 #                       may publish only such a row, for a service a module it
 #                       requires runs
+#   edge_scrape         entrypoints the edge may open to the stack's networks with
+#                       no published port while this module is in the set: the
+#                       Prometheus metrics one only, and no router may be on it
+#                       (#617)
 #   edge_files          static Traefik dynamic files ({from, to?}) copied into the
 #                       mode's edge dir and linted with the generated routes: http
 #                       only, no Host(), exact Path() at priority >= 2, entrypoints
@@ -65,13 +69,21 @@
 #                       that already has X adopts it (never `external: true`: a
 #                       fresh box creates it). An undeclared named volume is an error
 #   host_access         THE reviewed exception to "no container gets the host":
-#                       [{service, binds: [host paths], privileged, reason}]. Each
+#                       [{service, binds: [host paths], privileged, edge_read,
+#                       reason}]. Each
 #                       bind is mounted :ro; such a service publishes no port and
 #                       has no edge route; host network/pid are never granted; the
 #                       edge never has it. `bothy install` and `bothy module add`
 #                       print every row with its reason. The Docker socket reaches a
 #                       container only through a row like this (a socket proxy, or
 #                       cadvisor/Alloy, decision 2 of #530)
+#                       The ONE routed exception is `edge_read: true`, a
+#                       read-only socket proxy for the portal's discovery (#616):
+#                       POST=0, only CONTAINERS and SYSTEM on, a network only the
+#                       edge shares, and routes that are GET, exact, behind a
+#                       login and able to ask for /containers/json and
+#                       /system/df alone. The same route rule is the only way to
+#                       api@internal (its four reads).
 #   gate                {when: [module or capability], middlewares: [...]}: when the
 #                       set satisfies `when` (a login is installed), every router of
 #                       the module's services gets these middlewares appended. A
@@ -192,8 +204,8 @@ modes:
     title: Bothy
     project: bothy
     # footprint-and-budgets.md s3: standard's hard budget is 3 GB (T). The
-    # default set's limits are 2048 MiB, so the RAM gate (limits + reserve) asks
-    # for exactly that budget. Mini keeps 512: its own budget is not the gate's.
+    # default set's limits are 2176 MiB (traefik is 256), so the RAM gate (limits +
+    # reserve) asks for 3200 MiB. Mini keeps 512: its own budget is not the gate's.
     reserve_mib: 1024
     publish:
       - {service: traefik, container: 80, env: BOTHY_HTTP_PORT, default: 80}
@@ -214,8 +226,8 @@ modes:
   full:
     title: Basecamp
     project: bothy
-    # The default set's limits add up to 5632 MiB; the reserve keeps the gate at
-    # limits + 512 = 6144 MiB of MemAvailable, so full's machine is 8 GB (decided
+    # The default set's limits add up to 5792 MiB; the reserve keeps the gate at
+    # limits + 512 = 6304 MiB of MemAvailable, so full's machine is 8 GB (decided
     # on #568, footprint-and-budgets.md s3; a 6 GB machine has ~5.3 GB available).
     reserve_mib: 512
     publish:
@@ -250,7 +262,7 @@ modules:
     core: true
     compose: edge/compose.yml
     services: [traefik]
-    memory_mib: 128
+    memory_mib: 256
     provides: [edge]
     modes: [mini, standard, full]
     # The repo's edge is written for the dev box: a docker provider with the
@@ -279,6 +291,31 @@ modules:
     health:
       bytes:
         - {path: /, service: bothy-web, file: /usr/share/nginx/html/index.html}
+
+  # What the portal's Overview and Control discover from (#616): the dev box's
+  # /-/api/docker/* and /-/api/traefik/* reads, behind the login. In full's
+  # preset; a set with no login has no discovery (nothing is offered
+  # unauthenticated). The Docker half has a proxy of its own, because the one
+  # bothy-ops reads through is never shared with the edge.
+  portal-api:
+    description: What the portal's Overview and Control discover from - the container list and sizes through a read-only socket proxy of their own, and the edge's routes (/-/api/docker/*, /-/api/traefik/*), for signed-in viewers.
+    compose: stack/installed/portal-api/compose.yml
+    services: [socket-portal]
+    memory_mib: 32
+    requires: [edge, login]
+    modes: [full]
+    host_access:
+      - service: socket-portal
+        binds: [/var/run/docker.sock]
+        edge_read: true
+        reason: The portal's read proxy - containers and /system/df only, POST=0. Its only peer is the edge, which routes exactly those two reads, as GET, to signed-in viewers.
+    edge_files:
+      - {from: stack/installed/traefik/portal-api.yml}
+    # proved at every apply: without a login, both reads answer 401
+    health:
+      http:
+        - {path: /-/api/docker/containers/json, contains: Id}
+        - {path: /-/api/traefik/version, contains: Version}
 
   # The file explorer's backend, as the SECOND module of the first slice: added
   # with data only. Roots policy for a machine with no ~/stacks and no notes repo:
@@ -531,6 +568,13 @@ modules:
     gate: {when: [login], middlewares: [sso-viewer, sso-errors]}
     files:
       - {from: stack/installed/victoriametrics/prometheus.yml, to: victoriametrics/config/prometheus.yml}
+      - {from: stack/installed/victoriametrics/scrape.d/traefik.yml, to: victoriametrics/config/scrape.d/traefik.yml}
+    # the edge's metrics entrypoint, as on the dev box: open to the stack's
+    # networks, never published, never routed (#617)
+    edge_scrape: [metrics]
+    overlays:
+      traefik:
+        replace: [{from: "--entrypoints.metrics.address=127.0.0.1:8899", to: "--entrypoints.metrics.address=:8899"}]
     volumes:
       victoriametrics_data: {external_name: monitoring_victoriametrics_data}
     host_access:
@@ -590,6 +634,14 @@ modules:
     modes: [standard, full]
     unauthenticated_read: true
     gate: {when: [login], middlewares: [sso-viewer, sso-errors]}
+    # The files of processes that run outside containers, as on the dev box
+    # (#618): `bothy migrate` passes the checkout's ~/.local/state/devbox-logs.
+    # Without it the install's own, empty alloy/host-logs is mounted.
+    inputs:
+      - name: HOST_LOGS_DIR
+        flag: host-logs-dir
+        kind: directory
+        description: an existing folder of *.log files written by processes outside containers, shipped to Loki as job=host-processes, read-only (bothy migrate passes the checkout's ~/.local/state/devbox-logs).
     files:
       - {from: monitoring/loki-config.yml, to: loki/config/local-config.yaml}
       - {from: stack/installed/alloy/config.alloy, to: alloy/alloy/config.alloy}
@@ -629,9 +681,10 @@ modules:
           - traefik.http.routers.bothy-loki-labels.middlewares=bothy-loki-labels-path
           - traefik.http.middlewares.bothy-loki-labels-path.replacePath.path=/loki/api/v1/labels
       alloy:
-        # promtail's legacy positions and ~/.local/state/devbox-logs: dev box only.
-        # The installed config (stack/installed/alloy) reads neither.
+        # promtail's legacy positions: dev box only. The host log files come
+        # from the folder HOST_LOGS_DIR names, not from ${HOME}.
         volumes_remove: [/promtail-positions, /host-logs]
+        volumes_add: ["${HOST_LOGS_DIR:-./host-logs}:/host-logs:ro"]
 
   # The two Docker socket proxies, read and write split, exactly as the dev box
   # runs them (decision 2 of #530: ops reaches the socket only through these).
