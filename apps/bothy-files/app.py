@@ -1554,7 +1554,7 @@ class Handler(JsonHandler):
             # Belt and braces with the `ro` bind mount: the kernel would refuse
             # this anyway, but failing here gives a readable reason instead of an
             # EROFS traceback, and keeps the rule visible in the code.
-            if res.readonly(root_key):
+            if readonly(res.root_key):
                 return self._send(403, {
                     "error": f"the {res.root_key!r} root is read-only"})
             content = body.get("content")
@@ -1733,7 +1733,7 @@ class Handler(JsonHandler):
         # Belt and braces with the `ro` bind mount, exactly as /write does it. The
         # kernel refuses regardless, but EROFS surfaces as an opaque 500, and the
         # rule is worth being able to read in the code.
-        if res.readonly(root_key):
+        if readonly(res.root_key):
             return self._send(403, {
                 "error": f"the {res.root_key!r} root is read-only"})
 

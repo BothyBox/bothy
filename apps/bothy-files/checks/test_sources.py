@@ -9,12 +9,15 @@ secrets in the usual places, a BothyBox checkout, and symlinks out of it. Every
 source below could have been typed by an admin; the cases assert what it can
 never reach however it was added, and that a broken list serves nothing.
 """
+import http.client
 import json
 import os
 import shutil
 import sys
 import tempfile
+import threading
 import tomllib
+from http.server import ThreadingHTTPServer
 
 SVC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APPS = os.path.dirname(SVC)
@@ -230,6 +233,32 @@ for rel in ("", "work", "../x", ".ssh"):
     os.environ["BOTHY_FILES_EDIT_REL"] = rel
     listed(src("proj", "projects", write=True), src("x", "plain"))
     say("proj" not in safepath.WRITABLE_ROOTS, f"edit area {rel!r} (not the mounted one): nothing is editable")
+
+# ── the write verbs, through the real handler ───────────────────────────────
+os.environ["BOTHY_FILES_EDIT_REL"] = "projects"
+listed(src("proj", "projects", write=True), src("docs", "docs"))
+srv = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+
+def call(route: str, body: dict) -> int:
+    c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    c.request("POST", route, body=json.dumps(body), headers={"Content-Type": "application/json"})
+    r = c.getresponse()
+    r.read()
+    c.close()
+    return r.status
+
+
+got = call("/write", {"root": "proj", "path": "app/new.txt", "content": "hi\n"})
+say(got == 200 and os.path.isfile(os.path.join(BASE, "projects/app/new.txt")), "a write into an editable folder lands", str(got))
+got = call("/write", {"root": "docs", "path": "new.txt", "content": "hi\n"})
+say(got == 403 and not os.path.exists(os.path.join(BASE, "docs/new.txt")), "a write into a read-only folder is 403", str(got))
+got = call("/delete", {"root": "docs", "path": "n.md"})
+say(got == 403 and os.path.exists(os.path.join(BASE, "docs/n.md")), "a delete from a read-only folder is 403", str(got))
+got = call("/delete", {"root": "proj", "path": "app/new.txt"})
+say(got == 200 and not os.path.exists(os.path.join(BASE, "projects/app/new.txt")), "a delete from an editable folder works", str(got))
+srv.shutdown()
 
 # ── the installed list is the dev box's ─────────────────────────────────────
 with open(os.path.join(SVC, "policy.toml"), "rb") as fh:

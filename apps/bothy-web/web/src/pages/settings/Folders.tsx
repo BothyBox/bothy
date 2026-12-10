@@ -156,11 +156,11 @@ function FoldersBody() {
           </table>
         </div>
       )}
-      <p className="set-note">
+      <p className="set-note fld-foot">
         <Button size="sm" disabled={shown.locked} onClick={() => setEditing({ was: null })}>
           <Icon icon={Plus} size="sm" /> Add a folder
-        </Button>{' '}
-        A change takes effect on the next request; removing a folder deletes nothing on the disk.
+        </Button>
+        <span>A change takes effect on the next request; removing a folder deletes nothing on the disk.</span>
       </p>
       {editing && (
         <FolderDialog
