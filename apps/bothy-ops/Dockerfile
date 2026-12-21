@@ -12,7 +12,7 @@
 # No docker CLI and no kubectl, and the omissions are the design. This container
 # has no socket and a token that cannot exec; installing a binary that speaks the
 # whole API would leave the next person one wiring change away from using it.
-FROM python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd
+FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
 
 WORKDIR /app
 
