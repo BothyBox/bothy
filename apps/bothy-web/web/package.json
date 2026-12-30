@@ -21,14 +21,14 @@
     "@radix-ui/react-popover": "^1.1.23",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
-    "@types/three": "^0.187.0",
+    "@types/three": "^0.188.0",
     "framer-motion": "^14.0.0",
     "lucide-react": "^1.27.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.18.1",
     "thinking-orbs": "0.3.2",
-    "three": "^0.187.0"
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/react": "^19.1.0",
