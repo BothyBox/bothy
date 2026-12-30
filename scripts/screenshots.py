@@ -63,7 +63,7 @@ CONTAINERS = [
     container("monitoring", "grafana", STACK, "grafana/grafana:13.3.2", 3000),
     container("monitoring", "victoriametrics", STACK, "victoriametrics/victoria-metrics:v1.157.0", 8428),
     container("monitoring", "loki", STACK, "grafana/loki:3.7.11", 3100, health=False),
-    container("monitoring", "alloy", STACK, "grafana/alloy:v1.22.0", 12345),
+    container("monitoring", "alloy", STACK, "grafana/alloy:v1.23.0", 12345),
     container("monitoring", "cadvisor", STACK, "cadvisor:v0.55.1", 8088),
     container("auth", "keycloak", STACK, "keycloak:26.8", 8180),
     container("auth", "oauth2-proxy", STACK, "oauth2-proxy:v7.15.6"),
