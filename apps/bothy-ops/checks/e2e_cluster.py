@@ -74,7 +74,7 @@ VM, LOKI = f"{P}-vm", f"{P}-loki"
 #
 # _OLD is the version a rollback lands on, so it is the PREVIOUS pin, not an
 # arbitrary older one: the test asserts the rollback restores exactly it.
-VM_IMG = "victoriametrics/victoria-metrics:v1.157.0"
+VM_IMG = "victoriametrics/victoria-metrics:v1.159.0"
 LOKI_IMG = "grafana/loki:3.7.11"
 KSM_OLD, KSM_NEW = "9.0.1", "9.1.0"
 ALLOY_OLD, ALLOY_NEW = "grafana/alloy:v1.22.0", "grafana/alloy:v1.23.0"

@@ -25,7 +25,7 @@ services:
   # ROLLBACK: the Prometheus service is kept below under the `legacy-prometheus`
   # profile, and its volume `monitoring_prometheus_data` is kept, untouched.
   victoriametrics:
-    image: victoriametrics/victoria-metrics:v1.157.0@sha256:322a7a92fdcc269280e9c38af94c83bc76827a31b792acbc60e44394e7f29c20
+    image: victoriametrics/victoria-metrics:v1.159.0@sha256:96d3d5b7f49e031b9fab57f4972ac792486fa0efa562bcc3b3113dffb6e1ea14
     container_name: victoriametrics
     restart: unless-stopped
     # CREDENTIALS WITHOUT LEAKING THEM INTO `docker inspect`. The password flag
