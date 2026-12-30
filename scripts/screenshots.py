@@ -61,7 +61,7 @@ def container(project, service, base, image, port=None, up=True, health=True):
 STACK, APPS = "/srv/box/stacks", "/srv/box/projects"
 CONTAINERS = [
     container("monitoring", "grafana", STACK, "grafana/grafana:13.3.2", 3000),
-    container("monitoring", "victoriametrics", STACK, "victoriametrics/victoria-metrics:v1.157.0", 8428),
+    container("monitoring", "victoriametrics", STACK, "victoriametrics/victoria-metrics:v1.159.0", 8428),
     container("monitoring", "loki", STACK, "grafana/loki:3.7.11", 3100, health=False),
     container("monitoring", "alloy", STACK, "grafana/alloy:v1.22.0", 12345),
     container("monitoring", "cadvisor", STACK, "cadvisor:v0.55.1", 8088),
