@@ -39,6 +39,7 @@ failure:
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -94,6 +95,26 @@ def sh(*argv: str, cwd: str | None = None, check: bool = True, env: dict | None 
     if check and p.returncode != 0:
         raise RuntimeError(f"{' '.join(argv[:6])}: {p.stderr.strip()[-800:] or p.stdout.strip()[-800:]}")
     return p
+
+
+def alloy_digest() -> str:
+    """The digest of ALLOY_NEW, which is what discovery would have resolved.
+
+    Read from the compose pin (`image: grafana/alloy:<tag>@sha256:<digest>`), the
+    tree's own record of it. It used to be read off the local docker daemon by
+    TAG, which only worked while the compose stack's pull happened to leave that
+    tag behind - nothing guarantees it for a pull by `name:tag@digest`. Elsewhere
+    failed every night from 2026-12-18 (the runner image is ubuntu-26.04 now) at
+    `docker image inspect grafana/alloy:v1.22.0: No such image`,
+    with the same SHA green on 2026-12-17.
+    The daemon stays as the fallback, for a pin without a digest.
+    """
+    pin = re.search(re.escape(ALLOY_NEW) + r"@(sha256:[0-9a-f]{64})",
+                    open(os.path.join(ROOT, "monitoring/compose.yml"), encoding="utf-8").read())
+    if pin:
+        return pin.group(1)
+    out = json.loads(sh("docker", "image", "inspect", ALLOY_NEW).stdout)[0]["RepoDigests"]
+    return next(d.split("@")[1] for d in out if d.startswith("grafana/alloy@"))
 
 
 def wait_for_default_sa(ns: str, env: dict, timeout: int = 180) -> None:
@@ -264,8 +285,7 @@ def main() -> int:
         cfg = Config(repo=repo, catalog=os.path.join(repo, "apps/bothy-ops/updates.toml"), state=state,
                      backups=os.path.join(tmp, "backups"), textfile=None, kube_context=P, kubeconfig=kubeconfig,
                      kube_cluster_label=P, vm_container=VM, loki_container=LOKI, cluster_verify_timeout=300)
-        digest = next(d.split("@")[1] for d in json.loads(sh("docker", "image", "inspect", ALLOY_NEW).stdout)[0]
-                      ["RepoDigests"] if d.startswith("grafana/alloy@"))
+        digest = alloy_digest()
 
         def inject(cid: str) -> canaries.Canary:
             def check(ctx):

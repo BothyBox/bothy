@@ -59,6 +59,15 @@ on:
         type: string
         required: false
         default: /tmp/bothy
+      artifact_suffix:
+        description: >-
+          Told apart in the failure-log artifact's name. Callers that run this
+          job more than once in one workflow run (elsewhere.yml runs it three
+          times) must each pass their own: upload-artifact refuses a second
+          artifact of the same name, so the later failures' logs were lost.
+        type: string
+        required: false
+        default: ''
       installer:
         description: >-
           Also run the curl | sh installer job. It ignores `dir` by design, so
@@ -403,7 +412,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: install-failure-logs
+          # `inputs` is null on push and pull_request; the suffix is then empty.
+          name: install-failure-logs${{ inputs.artifact_suffix && format('-{0}', inputs.artifact_suffix) || '' }}
           path: /tmp/logs
           retention-days: 7
 

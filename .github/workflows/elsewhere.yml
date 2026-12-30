@@ -53,8 +53,10 @@ jobs:
       matrix:
         include:
           - label: a path with a space in it
+            slug: space
             dir: /tmp/bothy elsewhere/my checkout
           - label: a deeply nested path
+            slug: deep
             dir: /tmp/bothy-deep/one/two/three/four/five/six/checkout
           # The ordinary path too, in the same run. Without it a nightly failure
           # is ambiguous: it could be the path, or it could be something that
@@ -67,11 +69,49 @@ jobs:
           # ops and editor suites, which is where the failures are. This row is
           # what showed the intermittent editor-tier failure is not about paths.
           - label: the ordinary path (control)
+            slug: control
             dir: /tmp/bothy
     uses: ./.github/workflows/install.yml
     with:
       dir: ${{ matrix.dir }}
+      artifact_suffix: ${{ matrix.slug }}
       # The curl | sh job ignores `dir` and already runs on every PR and push
       # to main, with a $HOME that has a space in it. Three more copies a night
       # tested the same thing three times (2026-11-02).
       installer: false
+
+  # ── a red night leaves a record, not just an email ─────────────────────────
+  #
+  # This went red ten nights running (2026-12-18 to 12-27) with nothing but the
+  # scheduled-failure email to show for it. One issue is opened on the first red
+  # night and commented on each night after; it is closed by the first green one.
+  # Only on the nightly: a manual dispatch on a branch is somebody already looking.
+  report:
+    name: Keep one tracking issue for the nightly
+    needs: paths
+    if: ${{ always() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RESULT: ${{ needs.paths.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      TITLE: 'Nightly Elsewhere is failing'
+    steps:
+      - name: Open, update or close the issue
+        run: |
+          set -euo pipefail
+          n=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
+                --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
+          if [ "$RESULT" = success ]; then
+            [ -z "$n" ] || gh issue close "$n" --comment "Green again: $RUN_URL"
+          elif [ -n "$n" ]; then
+            gh issue comment "$n" --body "Still failing: $RUN_URL"
+          else
+            gh issue create --title "$TITLE" \
+              --body "The scheduled Elsewhere run failed: $RUN_URL
+
+          This issue is updated by each nightly run and closed by the first green one. The failing step is in the run's job logs."
+          fi
