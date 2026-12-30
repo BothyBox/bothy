@@ -105,7 +105,8 @@ try:
                   f'bothy_update_paused{{component="loki"}} 0 {ms}']
     urllib.request.urlopen(urllib.request.Request(vm + "/api/v1/import/prometheus",
                                                   data="\n".join(lines).encode(), method="POST"), timeout=30)
-    urllib.request.urlopen(vm + "/internal/force_flush", timeout=10)
+    # POST: VictoriaMetrics 1.158 answers GET with 405 on endpoints that change state.
+    urllib.request.urlopen(urllib.request.Request(vm + "/internal/force_flush", method="POST"), timeout=10)
 
     # ── Grafana with the repo's alerting provisioning, unchanged ────────────
     prov = os.path.join(TMP, "provisioning")
